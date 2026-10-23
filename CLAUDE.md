@@ -139,7 +139,9 @@ Current business rules (see also memory `project_loan_rules.md`):
   not already frozen, and **at least one month since disbursement**
   (`Loan.months_since_disbursement() >= 1`). Both actions require a reason, write to
   `recovery_notes` + `AuditLog`, and notify borrower + executives. Unfreezing resumes
-  accrual **going forward only** — the frozen period is not back-charged. Schema added
+  accrual **going forward only** — the frozen period is not back-charged: the due date
+  is pushed out by the number of days frozen (the clock is paused), otherwise the stale
+  due date would make the next `extend-overdue-loans` run bill every frozen month. Schema added
   via `migrations/add_loan_interest_freeze.py`.
 - Loan approval is two-stage: **guarantors** (both must approve) or collateral,
   then **executives**, then disbursement. `Loan.status` is a string state machine

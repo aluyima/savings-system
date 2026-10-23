@@ -8,7 +8,7 @@ from app import db
 from app.models.loan import Loan, LoanRepayment
 from app.models.member import Member
 from app.utils.decorators import executive_required, super_admin_required
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from decimal import Decimal, InvalidOperation
 from sqlalchemy import func, extract
 
@@ -1159,8 +1159,9 @@ def unfreeze_interest(id):
     """Resume interest accrual on a frozen loan (SuperAdmin only).
 
     Clears the freeze so the overdue auto-extension job considers the loan again.
-    Interest is not applied retroactively for the frozen period - accrual simply
-    resumes from the current due date going forward.
+    Interest is not applied retroactively for the frozen period: the due date is
+    pushed out by the length of the freeze, so the loan resumes exactly where it
+    was when frozen and the auto-extension job does not bill the frozen months.
     """
     loan = Loan.query.get_or_404(id)
 
@@ -1173,13 +1174,23 @@ def unfreeze_interest(id):
         flash('Please give a reason for unfreezing interest (at least 5 characters).', 'danger')
         return redirect(url_for('loans.view_loan', id=id))
 
+    # Pause the clock: shift the due date by the time spent frozen. Without this the
+    # stale due date would be far in the past and the next extension run would
+    # charge a month's interest for every month of the freeze.
+    frozen_days = 0
+    if loan.interest_frozen_date and loan.due_date:
+        frozen_days = max((datetime.utcnow() - loan.interest_frozen_date).days, 0)
+        loan.due_date = loan.due_date + timedelta(days=frozen_days)
+
     loan.interest_frozen = False
     loan.interest_frozen_date = None
     loan.interest_frozen_by = None
     loan.interest_frozen_reason = None
 
     entry = (f"[{datetime.utcnow().strftime('%Y-%m-%d %H:%M')} UTC] Interest unfrozen by "
-             f"{current_user.username}. Reason: {reason}")
+             f"{current_user.username}. Due date moved out {frozen_days} day(s) to exclude "
+             f"the frozen period; new due date "
+             f"{loan.due_date.strftime('%d/%m/%Y') if loan.due_date else 'n/a'}. Reason: {reason}")
     loan.recovery_notes = f'{loan.recovery_notes}\n{entry}' if loan.recovery_notes else entry
 
     db.session.commit()
