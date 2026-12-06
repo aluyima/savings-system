@@ -204,6 +204,11 @@ class Loan(db.Model):
             self.status = 'Active'
         return self.balance
 
+    def application_date(self):
+        """Kampala date the application was entered (None if unknown)."""
+        from app.utils.timeutils import utc_to_kampala_date
+        return utc_to_kampala_date(self.created_at) if self.created_at else None
+
     def application_fee_default(self):
         """Standard application fee for this loan (UGX): higher for non-member loans.
 

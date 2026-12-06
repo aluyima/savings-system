@@ -33,7 +33,9 @@
 
                         <div class="mb-3">
                             <label for="payment_date" class="form-label">Payment Date *</label>
-                            <input type="date" class="form-control" id="payment_date" name="payment_date" required>
+                            <input type="date" class="form-control" id="payment_date" name="payment_date" required
+                                   max="{{ today.isoformat() }}"
+                                   {% if loan.disbursement_date %}min="{{ loan.disbursement_date.isoformat() }}"{% endif %}>
                         </div>
 
                         <div class="mb-3">
@@ -93,7 +95,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Set today as default payment date
     const dateInput = document.getElementById('payment_date');
     if (dateInput && !dateInput.value) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = '{{ today.isoformat() }}';
         dateInput.value = today;
     }
 });

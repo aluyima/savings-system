@@ -24,7 +24,10 @@
                     <form method="POST" action="{{ url_for('loans.disburse_loan', id=loan.id) }}" enctype="multipart/form-data">
                         <div class="mb-3">
                             <label for="disbursement_date" class="form-label">Disbursement Date *</label>
-                            <input type="date" class="form-control" id="disbursement_date" name="disbursement_date" required>
+                            <input type="date" class="form-control" id="disbursement_date" name="disbursement_date" required
+                                   max="{{ today.isoformat() }}"
+                                   {% if loan.approval_date %}min="{{ loan.approval_date.isoformat() }}"{% endif %}>
+                            <div class="form-text">Use the real date if the money was paid out earlier. Interest for any months already overdue is added automatically.</div>
                         </div>
 
                         <div class="mb-3">
@@ -83,7 +86,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Set today as default disbursement date
     const dateInput = document.getElementById('disbursement_date');
     if (dateInput && !dateInput.value) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = '{{ today.isoformat() }}';
         dateInput.value = today;
     }
 });

@@ -25,3 +25,8 @@ def now_kampala():
 def today_kampala():
     """Today's date in Kampala."""
     return now_kampala().date()
+
+
+def utc_to_kampala_date(dt):
+    """Kampala calendar date of a naive UTC datetime (e.g. a ``created_at`` column)."""
+    return pytz.utc.localize(dt).astimezone(KAMPALA).date()
