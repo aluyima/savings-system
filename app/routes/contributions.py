@@ -215,7 +215,17 @@ def edit_contribution(id):
             flash('Transaction reference is required for all bank deposits!', 'danger')
             return redirect(url_for('contributions.edit_contribution', id=id))
 
+        # Contribution month (YYYY-MM): correctable, since it decides the member's streak
+        import re
+        old_month = contribution.contribution_month
+        new_month = (request.form.get('contribution_month') or '').strip()
+        if not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', new_month):
+            flash('Contribution month must be a valid month (YYYY-MM)!', 'danger')
+            return redirect(url_for('contributions.edit_contribution', id=id))
+        was_qualified = contribution.member.qualified_for_benefits
+
         # Update contribution
+        contribution.contribution_month = new_month
         contribution.amount = amount
         contribution.payment_date = payment_date
         contribution.payment_method = request.form.get('payment_method')
@@ -228,7 +238,26 @@ def edit_contribution(id):
         contribution.member.update_contribution_stats()
         db.session.commit()
 
-        flash('Contribution updated successfully!', 'success')
+        message = 'Contribution updated successfully!'
+        if new_month != old_month:
+            from app.models.audit import AuditLog
+            member = contribution.member
+            AuditLog.log_action(
+                user_id=current_user.id,
+                action_type='ContributionMonthChanged',
+                entity_type='Contribution',
+                entity_id=contribution.id,
+                description=(f'Contribution {contribution.receipt_number} of {member.member_number} moved from '
+                             f'{old_month} to {new_month}; consecutive months now {member.consecutive_months_paid}'),
+                ip_address=request.remote_addr,
+                user_agent=request.user_agent.string
+            )
+            message += f' Month changed from {old_month} to {new_month}; consecutive months now {member.consecutive_months_paid}.'
+            if member.qualified_for_benefits != was_qualified:
+                message += ' The member now qualifies as a guarantor.' if member.qualified_for_benefits \
+                    else ' The member no longer qualifies as a guarantor.'
+
+        flash(message, 'success')
         return redirect(url_for('contributions.view_contribution', id=id))
 
     return render_template('contributions/edit.html', contribution=contribution)
