@@ -39,6 +39,27 @@
                             <div class="form-text">Interest Rate: {{ config.LOAN_INTEREST_RATE }}% per month</div>
                         </div>
 
+                        <div class="mb-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="is_non_member" name="is_non_member"
+                                       {% if loan is defined and loan.is_non_member %}checked{% endif %}
+                                       onchange="document.getElementById('non_member_details').classList.toggle('d-none', !this.checked)">
+                                <label class="form-check-label" for="is_non_member">Borrower is a non-member</label>
+                            </div>
+                            <div class="form-text">Tick if the loan is for someone outside the group (the application fee is higher).</div>
+                            <div id="non_member_details" class="row g-2 mt-1 {% if not (loan is defined and loan.is_non_member) %}d-none{% endif %}">
+                                <div class="col-md-6">
+                                    <input type="text" class="form-control" name="non_member_name" maxlength="100"
+                                           placeholder="Borrower's full name (optional)" value="{{ loan.non_member_name or '' if loan is defined else '' }}">
+                                </div>
+                                <div class="col-md-6">
+                                    <input type="text" class="form-control" name="non_member_phone" maxlength="20"
+                                           placeholder="Borrower's phone (optional)" value="{{ loan.non_member_phone or '' if loan is defined else '' }}">
+                                </div>
+                            </div>
+                        </div>
+
+
                         <hr>
 
                         <h5>Loan Security</h5>

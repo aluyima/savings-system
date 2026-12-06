@@ -16,6 +16,20 @@ from sqlalchemy import func, extract
 loans = Blueprint('loans', __name__, url_prefix='/loans')
 
 
+def _non_member_fields():
+    """Non-member borrower fields from the apply/edit form.
+
+    The applicant is always a real member; the checkbox says the loan is for an
+    outsider. Name and phone are optional and only kept when the box is ticked.
+    """
+    is_non_member = request.form.get('is_non_member') == 'on'
+    return {
+        'is_non_member': is_non_member,
+        'non_member_name': (request.form.get('non_member_name') or '').strip()[:100] or None if is_non_member else None,
+        'non_member_phone': (request.form.get('non_member_phone') or '').strip()[:20] or None if is_non_member else None,
+    }
+
+
 @loans.route('/')
 @login_required
 def list_loans():
@@ -193,6 +207,7 @@ def apply():
             purpose=request.form.get('purpose'),
             repayment_period_months=int(request.form.get('repayment_period_months', 2)),
             interest_rate=Decimal(str(current_app.config.get('LOAN_INTEREST_RATE', '10.00'))),
+            **_non_member_fields(),
             security_type=security_type,
             guarantor1_id=int(guarantor1_id) if guarantor1_id else None,
             guarantor2_id=int(guarantor2_id) if guarantor2_id else None,
@@ -734,6 +749,8 @@ def edit_loan(id):
         loan.purpose = purpose
         loan.repayment_period_months = int(repayment_period)
         loan.security_type = security_type
+        for field, value in _non_member_fields().items():
+            setattr(loan, field, value)
 
         # Handle security type changes
         if security_type == 'Guarantors':

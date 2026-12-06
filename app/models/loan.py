@@ -75,6 +75,11 @@ class Loan(db.Model):
     # reminders, repayments) is unaffected.
     interest_frozen = db.Column(db.Boolean, default=False)
     extension_count = db.Column(db.Integer, default=0)  # overdue auto-extensions applied
+
+    # Non-member borrower: the applicant is a real member, but the money is for an outsider
+    is_non_member = db.Column(db.Boolean, default=False)
+    non_member_name = db.Column(db.String(100))
+    non_member_phone = db.Column(db.String(20))
     interest_frozen_date = db.Column(db.DateTime)
     interest_frozen_by = db.Column(db.Integer, db.ForeignKey('users.id'))
     interest_frozen_reason = db.Column(db.Text)
@@ -215,6 +220,22 @@ class Loan(db.Model):
         if self.due_date:
             self.due_date = self.due_date + relativedelta(months=1)
         return added_interest
+
+    def application_fee_default(self):
+        """Standard application fee for this loan (UGX): higher for non-member loans.
+
+        Read from SystemSetting so the amounts can be changed without a code edit.
+        An executive can still type a different amount when recording the fee.
+        """
+        from flask import current_app
+        from app.models.system import SystemSetting
+        key = 'LOAN_APPLICATION_FEE_NON_MEMBER' if self.is_non_member else 'LOAN_APPLICATION_FEE_MEMBER'
+        fallback = 40000 if self.is_non_member else 20000
+        value = SystemSetting.get_setting(key, current_app.config.get(key, fallback))
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return fallback
 
     def next_charge_info(self, grace_days=None):
         """What the next automatic overdue-interest charge will be, for display.
