@@ -134,7 +134,12 @@ Current business rules (see also memory `project_loan_rules.md`):
   same function, scoped or global, whenever the loan list, a loan page, the repay page or the
   executive/member dashboards are opened, so balances are right even when the daily job is not
   scheduled. It is idempotent (acts only when a loan is more than the grace period past due),
-  never raises, and locks rows with `FOR UPDATE` where supported. `Loan.extension_count`
+  never raises, and locks rows with `FOR UPDATE` where supported.
+  **First deploy:** no job ever ran, so the first catch-up would back-bill every overdue
+  loan at once. Before deploying run `flask --app run extend-overdue-loans --dry-run` to
+  preview, record unentered repayments, freeze loans that must not be back-billed, then run
+  `extend-overdue-loans` deliberately (run the new migration first or Loan queries 500).
+  `Loan.extension_count`
   counts extensions (loans extended before it existed start at 0); `Loan.next_charge_info()`
   drives the "Extended N times / next charge" lines on the loan page.
 - **Interest freeze (SuperAdmin only):** an admin can freeze interest accrual on a

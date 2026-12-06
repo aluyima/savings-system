@@ -248,7 +248,7 @@ def get_overdue_loans():
     return overdue_loans
 
 
-def apply_overdue_extensions(grace_days=None, loan_id=None):
+def apply_overdue_extensions(grace_days=None, loan_id=None, dry_run=False):
     """Automatically extend loans that are more than `grace_days` past their due date.
 
     For each unpaid loan whose due date has been passed by more than the grace
@@ -260,6 +260,7 @@ def apply_overdue_extensions(grace_days=None, loan_id=None):
 
     Args:
         loan_id: restrict the run to a single loan (used by the on-access catch-up).
+        dry_run: only report what would be charged; change nothing (no writes, no notices).
 
     Returns:
         dict: Summary of extensions applied
@@ -287,7 +288,23 @@ def apply_overdue_extensions(grace_days=None, loan_id=None):
         query = query.filter(Loan.id == loan_id)
     # Lock the rows on databases that support it (Postgres) so concurrent requests
     # cannot both extend the same loan; SQLite ignores this and serialises writes.
-    overdue_loans = query.with_for_update().all()
+    overdue_loans = (query if dry_run else query.with_for_update()).all()
+
+    if dry_run:
+        # Preview: same arithmetic as extend_one_month(), on throwaway values.
+        from dateutil.relativedelta import relativedelta
+        details = []
+        for loan in overdue_loans:
+            due, months, interest = loan.due_date, 0, 0.0
+            one_month = float(loan.amount_approved or 0) * float(loan.interest_rate or 0) / 100
+            while (today - due).days > grace_days:
+                due += relativedelta(months=1)
+                months += 1
+                interest += one_month
+            if months:
+                details.append((loan.loan_number, months, interest))
+        return {'success': True, 'loans_checked': len(overdue_loans),
+                'loans_extended': len(details), 'details': details}
 
     extended = []
     for loan in overdue_loans:

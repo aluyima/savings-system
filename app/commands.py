@@ -159,7 +159,8 @@ def register_commands(app):
         click.echo('=' * 60)
 
     @app.cli.command('extend-overdue-loans')
-    def extend_overdue_loans_command():
+    @click.option('--dry-run', is_flag=True, help='Preview the charges without applying them')
+    def extend_overdue_loans_command(dry_run):
         """Auto-extend loans overdue by more than the grace period (run daily)"""
         click.echo('=' * 60)
         click.echo('Overdue Loan Auto-Extension')
@@ -168,7 +169,9 @@ def register_commands(app):
         click.echo('')
 
         with app.app_context():
-            result = apply_overdue_extensions()
+            result = apply_overdue_extensions(dry_run=dry_run)
+            if dry_run:
+                click.secho('DRY RUN - nothing was changed', fg='yellow')
 
             click.echo(f"Overdue loans checked: {result['loans_checked']}")
             click.echo(f"Loans extended:        {result['loans_extended']}")
@@ -179,7 +182,9 @@ def register_commands(app):
                     click.echo(f"  {loan_number}: +{months} month(s), added interest UGX {interest:,.0f}")
 
             click.echo('')
-            if result['loans_extended']:
+            if dry_run:
+                click.echo('Run without --dry-run to apply these charges.')
+            elif result['loans_extended']:
                 click.secho('✓ Extensions applied successfully!', fg='green')
             else:
                 click.secho('No loans required extension.', fg='green')

@@ -101,3 +101,24 @@ def test_page_shows_frozen_notice(client, make_user, login, make_loan):
     login(make_user('Executive'))
     loan = make_loan(due_in_days=-40, interest_frozen=True)
     assert 'Interest frozen' in client.get(f'/loans/{loan.id}').get_data(as_text=True)
+
+
+# --- dry run (preview before the first deliberate run) ----------------------
+
+def test_dry_run_reports_but_changes_nothing(make_loan):
+    loan = make_loan(due_in_days=-70)
+    before = (float(loan.total_payable), loan.due_date, loan.extension_count)
+    result = apply_overdue_extensions(dry_run=True)
+    db.session.refresh(loan)
+    assert (float(loan.total_payable), loan.due_date, loan.extension_count) == before
+    assert not loan.recovery_notes
+    assert result['loans_extended'] == 1
+    _, months, interest = result['details'][0]
+    assert months >= 2 and interest == MONTH_INTEREST * months
+
+
+def test_dry_run_matches_real_run(make_loan):
+    make_loan(due_in_days=-70)
+    projected = apply_overdue_extensions(dry_run=True)['details']
+    real = apply_overdue_extensions()['details']
+    assert projected == real
