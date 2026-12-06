@@ -248,7 +248,7 @@ def get_overdue_loans():
     return overdue_loans
 
 
-def apply_overdue_extensions(grace_days=None):
+def apply_overdue_extensions(grace_days=None, loan_id=None):
     """Automatically extend loans that are more than `grace_days` past their due date.
 
     For each unpaid loan whose due date has been passed by more than the grace
@@ -257,6 +257,9 @@ def apply_overdue_extensions(grace_days=None):
     extension repeats until the loan's due date is back within the grace window,
     so a single run also catches up loans that have been overdue for several
     months. Designed to be run once per day.
+
+    Args:
+        loan_id: restrict the run to a single loan (used by the on-access catch-up).
 
     Returns:
         dict: Summary of extensions applied
@@ -271,7 +274,7 @@ def apply_overdue_extensions(grace_days=None):
     grace_days = int(grace_days)
     today = date.today()
 
-    overdue_loans = Loan.query.filter(
+    query = Loan.query.filter(
         Loan.status.in_(['Active', 'Disbursed']),
         Loan.balance > 0,
         Loan.due_date.isnot(None),
@@ -279,7 +282,10 @@ def apply_overdue_extensions(grace_days=None):
         # Frozen loans no longer accrue interest; skip them entirely.
         # isnot(True) also keeps legacy rows where the flag is NULL.
         Loan.interest_frozen.isnot(True)
-    ).all()
+    )
+    if loan_id is not None:
+        query = query.filter(Loan.id == loan_id)
+    overdue_loans = query.all()
 
     extended = []
     for loan in overdue_loans:

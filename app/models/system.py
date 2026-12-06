@@ -120,7 +120,7 @@ class SystemSetting(db.Model):
             },
             {
                 'setting_key': 'LOAN_INTEREST_RATE',
-                'setting_value': '5.00',
+                'setting_value': '10.00',
                 'setting_type': 'Decimal',
                 'category': 'Financial',
                 'description': 'Monthly loan interest rate (percentage)',

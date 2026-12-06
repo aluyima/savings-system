@@ -74,6 +74,7 @@ class Loan(db.Model):
     # and the due date stops advancing. Everything else (overdue display,
     # reminders, repayments) is unaffected.
     interest_frozen = db.Column(db.Boolean, default=False)
+    extension_count = db.Column(db.Integer, default=0)  # overdue auto-extensions applied
     interest_frozen_date = db.Column(db.DateTime)
     interest_frozen_by = db.Column(db.Integer, db.ForeignKey('users.id'))
     interest_frozen_reason = db.Column(db.Text)
@@ -99,7 +100,7 @@ class Loan(db.Model):
 
         Interest is calculated monthly at the specified rate.
         Formula: Total Interest = Principal × (Rate/100) × Months
-        Example: UGX 300,000 at 5% monthly for 2 months = 300,000 + (300,000 × 0.05 × 2) = UGX 330,000
+        Example: UGX 300,000 at 10% monthly for 2 months = 300,000 + (300,000 × 0.10 × 2) = UGX 360,000
         """
         if self.amount_approved and self.interest_rate:
             principal = float(self.amount_approved)
@@ -208,6 +209,7 @@ class Loan(db.Model):
         rate = float(self.interest_rate or 0) / 100
         added_interest = principal * rate
         self.repayment_period_months = (self.repayment_period_months or 0) + 1
+        self.extension_count = (self.extension_count or 0) + 1
         self.total_payable = float(self.total_payable or 0) + added_interest
         self.balance = float(self.balance or 0) + added_interest
         if self.due_date:
