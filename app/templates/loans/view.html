@@ -46,7 +46,7 @@
                                 {% endif %}
                                 <tr>
                                     <th>Application Date:</th>
-                                    <td>{{ loan.created_at.strftime('%d/%m/%Y') }}</td>
+                                    <td>{{ loan.application_date().strftime('%d/%m/%Y') if loan.application_date() else '-' }}</td>
                                 </tr>
                                 <tr>
                                     <th>Status:</th>
@@ -433,12 +433,22 @@
             {% endif %}
 
             <!-- Correct wrongly entered dates (SuperAdmin only) -->
-            {% if current_user.is_super_admin() and loan.approval_date %}
+            {% if current_user.is_super_admin() %}
             <div class="card mb-4 border-warning">
                 <div class="card-header bg-warning">
                     <h5 class="mb-0"><i class="bi bi-calendar2-check"></i> Correct Dates</h5>
                 </div>
                 <div class="card-body">
+                    <form method="POST" action="{{ url_for('loans.correct_application_date', id=loan.id) }}" class="mb-3">
+                        <label for="fix_applied_on" class="form-label small">Application date (now {{ loan.application_date().strftime('%d/%m/%Y') if loan.application_date() else '-' }})</label>
+                        <input type="date" class="form-control form-control-sm mb-2" id="fix_applied_on" name="applied_on"
+                               value="{{ loan.application_date().isoformat() if loan.application_date() else '' }}" max="{{ today.isoformat() }}" required>
+                        <textarea class="form-control form-control-sm mb-2" name="reason" rows="2" required minlength="5"
+                                  placeholder="Reason for the correction"></textarea>
+                        <button type="submit" class="btn btn-outline-dark btn-sm w-100">Correct application date</button>
+                    </form>
+                    {% if loan.approval_date %}
+                    <hr>
                     <form method="POST" action="{{ url_for('loans.correct_approval_date', id=loan.id) }}" class="mb-3">
                         <label for="fix_approval_date" class="form-label small">Approval date (now {{ loan.approval_date.strftime('%d/%m/%Y') }})</label>
                         <input type="date" class="form-control form-control-sm mb-2" id="fix_approval_date" name="approval_date"
@@ -447,6 +457,7 @@
                                   placeholder="Reason for the correction"></textarea>
                         <button type="submit" class="btn btn-outline-dark btn-sm w-100">Correct approval date</button>
                     </form>
+                    {% endif %}
                     {% if loan.disbursement_date and loan.status in ['Active', 'Disbursed', 'Completed'] %}
                     <hr>
                     {% if loan.interest_frozen %}

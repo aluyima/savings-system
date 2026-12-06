@@ -124,7 +124,7 @@
                                     {{ loan.status }}
                                 </span>
                             </td>
-                            <td>{{ loan.created_at.strftime('%d/%m/%Y') }}</td>
+                            <td>{{ loan.application_date().strftime('%d/%m/%Y') if loan.application_date() else '-' }}</td>
                             <td>
                                 <a href="{{ url_for('loans.view_loan', id=loan.id) }}" class="btn btn-sm btn-info">
                                     <i class="bi bi-eye"></i> View

@@ -77,6 +77,9 @@ class Loan(db.Model):
     interest_frozen = db.Column(db.Boolean, default=False)
     extension_count = db.Column(db.Integer, default=0)  # overdue auto-extensions applied
 
+    # Application date as stated by an executive/admin (late entry); created_at stays the entry time
+    applied_on = db.Column(db.Date)
+
     # Non-member borrower: the applicant is a real member, but the money is for an outsider
     is_non_member = db.Column(db.Boolean, default=False)
     non_member_name = db.Column(db.String(100))
@@ -227,8 +230,11 @@ class Loan(db.Model):
             self.status = 'Completed'
 
     def application_date(self):
-        """Kampala date the application was entered (None if unknown)."""
+        """Date of the application: the stated ``applied_on`` if set, otherwise the Kampala
+        date the record was entered (None if unknown)."""
         from app.utils.timeutils import utc_to_kampala_date
+        if self.applied_on:
+            return self.applied_on
         return utc_to_kampala_date(self.created_at) if self.created_at else None
 
     def application_fee_default(self):

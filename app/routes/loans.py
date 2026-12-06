@@ -217,6 +217,20 @@ def apply():
 
         loan_number = f'{prefix}{new_num:04d}'
 
+        # Application date: executives/SuperAdmin may state an earlier date for a late entry.
+        # A member applying for themselves cannot backdate (the field is ignored).
+        applied_on = None
+        applied_raw = (request.form.get('applied_on') or '').strip()
+        if applied_raw and (current_user.is_executive() or current_user.is_super_admin()):
+            try:
+                applied_on = datetime.strptime(applied_raw, '%Y-%m-%d').date()
+            except ValueError:
+                flash('Invalid application date!', 'danger')
+                return redirect(url_for('loans.apply'))
+            if applied_on > today_kampala():
+                flash('The application date cannot be in the future!', 'danger')
+                return redirect(url_for('loans.apply'))
+
         # Create loan application
         loan = Loan(
             loan_number=loan_number,
@@ -225,6 +239,7 @@ def apply():
             purpose=request.form.get('purpose'),
             repayment_period_months=int(request.form.get('repayment_period_months', 2)),
             interest_rate=Decimal(str(current_app.config.get('LOAN_INTEREST_RATE', '10.00'))),
+            applied_on=applied_on,
             **_non_member_fields(),
             security_type=security_type,
             guarantor1_id=int(guarantor1_id) if guarantor1_id else None,
@@ -239,6 +254,8 @@ def apply():
 
         db.session.add(loan)
         db.session.commit()
+        if applied_on:
+            _audit_if_backdated(loan, 'LoanApplicationBackdated', 'application', applied_on)
 
         # Send notifications to guarantors if applicable
         if security_type == 'Guarantors':
@@ -272,7 +289,8 @@ def apply():
             Member.id != current_user.member.id
         ).order_by(Member.member_number).all() if hasattr(current_user, 'member') else []
 
-    return render_template('loans/apply.html', members=members, guarantors=guarantors)
+    return render_template('loans/apply.html', members=members, guarantors=guarantors,
+                           today=today_kampala())
 
 
 @loans.route('/<int:id>')
@@ -1231,6 +1249,42 @@ def _read_correction_form(loan, field):
         flash('The date cannot be in the future!', 'danger')
         return None, None
     return new_date, reason
+
+
+@loans.route('/<int:id>/correct-application-date', methods=['POST'])
+@login_required
+@super_admin_required
+def correct_application_date(id):
+    """Correct a wrongly entered application date (SuperAdmin only).
+
+    Only the stated date changes (``applied_on``); ``created_at`` stays as the real entry
+    time. No effect on interest, which runs from the disbursement date.
+    """
+    loan = Loan.query.get_or_404(id)
+    new_date, reason = _read_correction_form(loan, 'applied_on')
+    if not new_date:
+        return redirect(url_for('loans.view_loan', id=id))
+    if loan.approval_date and new_date > loan.approval_date:
+        flash(f'The application date cannot be after the approval date ({loan.approval_date.strftime("%d/%m/%Y")})!', 'danger')
+        return redirect(url_for('loans.view_loan', id=id))
+
+    old = loan.application_date() or new_date
+    loan.applied_on = new_date
+    entry = (f"[{now_kampala().strftime('%Y-%m-%d %H:%M')} EAT] Application date corrected by "
+             f"{current_user.username} from {old.isoformat()} to {new_date.isoformat()}. Reason: {reason}")
+    loan.recovery_notes = (loan.recovery_notes + "\n" + entry) if loan.recovery_notes else entry
+    db.session.commit()
+
+    from app.models.audit import AuditLog
+    AuditLog.log_action(
+        user_id=current_user.id, action_type='LoanApplicationDateCorrected', entity_type='Loan',
+        entity_id=loan.id,
+        description=f'Application date of loan {loan.loan_number} corrected from {old.isoformat()} to '
+                    f'{new_date.isoformat()}. Reason: {reason}',
+        ip_address=request.remote_addr, user_agent=request.user_agent.string)
+    _notify_dates_corrected(loan, 'application date', old, new_date, reason)
+    flash('Application date corrected.', 'success')
+    return redirect(url_for('loans.view_loan', id=id))
 
 
 @loans.route('/<int:id>/correct-approval-date', methods=['POST'])

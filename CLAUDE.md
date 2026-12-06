@@ -169,6 +169,12 @@ Current business rules (see also memory `project_loan_rules.md`):
   added, so past repayments can then be entered with Record Payment. Backdated approval/disbursement
   is audit-logged (`LoanApprovalBackdated` / `LoanDisbursementBackdated`). Re-approving a loan resets
   the approval date to the form value (default today).
+- **Application date:** `Loan.applied_on` (Date, nullable; `migrations/add_loan_applied_on.py`) holds the
+  stated application date; `Loan.application_date()` returns it, else the Kampala date of `created_at`
+  (which stays the true entry time). Executives/SuperAdmin can set it on the Apply form (not in the
+  future; a member applying for themselves cannot, the field is ignored server-side) and a SuperAdmin
+  can correct it later (`POST /loans/<id>/correct-application-date`, card on the loan page; not after
+  the approval date). Loan numbers keep their creation year. No effect on interest.
 - **Correcting wrong dates (SuperAdmin only):** `POST /loans/<id>/correct-approval-date` and
   `/correct-disbursement-date` (card on the loan page), reason required, audit-logged
   (`LoanApprovalDateCorrected` / `LoanDisbursementDateCorrected`), noted in `recovery_notes`,
