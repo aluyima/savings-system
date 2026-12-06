@@ -8,7 +8,7 @@ from app import db
 from app.models.loan import Loan, LoanRepayment
 from app.models.member import Member
 from app.utils.decorators import executive_required, super_admin_required
-from app.utils.loan_reminders import catch_up_overdue_interest
+from app.utils.loan_reminders import catch_up_overdue_interest, apply_overdue_extensions
 from datetime import datetime, date, timedelta
 from decimal import Decimal, InvalidOperation
 from sqlalchemy import func, extract
@@ -29,6 +29,23 @@ def _non_member_fields():
         'non_member_name': (request.form.get('non_member_name') or '').strip()[:100] or None if is_non_member else None,
         'non_member_phone': (request.form.get('non_member_phone') or '').strip()[:20] or None if is_non_member else None,
     }
+
+
+def _audit_if_backdated(loan, action_type, label, entered):
+    """Record in the audit log when a date was entered for a day before today (Kampala)."""
+    if entered >= today_kampala():
+        return
+    from app.models.audit import AuditLog
+    AuditLog.log_action(
+        user_id=current_user.id,
+        action_type=action_type,
+        entity_type='Loan',
+        entity_id=loan.id,
+        description=(f'Loan {loan.loan_number} {label} backdated to {entered.isoformat()}; '
+                     f'entered on {today_kampala().isoformat()}'),
+        ip_address=request.remote_addr,
+        user_agent=request.user_agent.string
+    )
 
 
 @loans.route('/')
@@ -328,8 +345,23 @@ def approve_loan(id):
         flash('Invalid approved amount!', 'danger')
         return redirect(url_for('loans.view_loan', id=id))
 
+    # Approval date: defaults to today; may be backdated for loans entered late
+    approval_raw = (request.form.get('approval_date') or '').strip()
+    try:
+        approval_date = datetime.strptime(approval_raw, '%Y-%m-%d').date() if approval_raw else today_kampala()
+    except ValueError:
+        flash('Invalid approval date!', 'danger')
+        return redirect(url_for('loans.view_loan', id=id))
+    if approval_date > today_kampala():
+        flash('The approval date cannot be in the future!', 'danger')
+        return redirect(url_for('loans.view_loan', id=id))
+    applied_on = loan.application_date()
+    if applied_on and approval_date < applied_on:
+        flash(f'The approval date cannot be before the application date ({applied_on.strftime("%d/%m/%Y")})!', 'danger')
+        return redirect(url_for('loans.view_loan', id=id))
+
     loan.approval_notes = request.form.get('approval_notes')
-    loan.approval_date = today_kampala()
+    loan.approval_date = approval_date
     loan.executive_approved = True
     loan.status = 'Approved'
 
@@ -341,6 +373,7 @@ def approve_loan(id):
     loan.approved_by_chairman = current_user.id
 
     db.session.commit()
+    _audit_if_backdated(loan, 'LoanApprovalBackdated', 'approval', approval_date)
 
     flash('Loan approved successfully!', 'success')
     return redirect(url_for('loans.view_loan', id=id))
@@ -384,6 +417,17 @@ def disburse_loan(id):
         except ValueError:
             flash('Invalid disbursement date!', 'danger')
             return redirect(url_for('loans.disburse_loan', id=id))
+        except TypeError:
+            flash('Invalid disbursement date!', 'danger')
+            return redirect(url_for('loans.disburse_loan', id=id))
+
+        if disbursement_date > today_kampala():
+            flash('The disbursement date cannot be in the future!', 'danger')
+            return redirect(url_for('loans.disburse_loan', id=id))
+        if loan.approval_date and disbursement_date < loan.approval_date:
+            flash(f'The disbursement date cannot be before the approval date '
+                  f'({loan.approval_date.strftime("%d/%m/%Y")})!', 'danger')
+            return redirect(url_for('loans.disburse_loan', id=id))
 
         # Handle file upload
         if 'withdrawal_document' not in request.files:
@@ -424,11 +468,27 @@ def disburse_loan(id):
         loan.due_date = disbursement_date + relativedelta(months=loan.repayment_period_months)
 
         db.session.commit()
+        _audit_if_backdated(loan, 'LoanDisbursementBackdated', 'disbursement', disbursement_date)
 
-        flash('Loan disbursed successfully!', 'success')
+        # A loan entered late may already be overdue: charge the elapsed interest now
+        # (same rule as the daily job) so it is visible before repayments are recorded.
+        message = 'Loan disbursed successfully!'
+        try:
+            before = float(loan.total_payable or 0)
+            result = apply_overdue_extensions(loan_id=loan.id)
+            if result['loans_extended']:
+                db.session.refresh(loan)
+                months = result['details'][0][1]
+                message += (f" Interest of UGX {float(loan.total_payable) - before:,.0f} was added for "
+                            f"{months} overdue month(s). Total payable is now UGX {float(loan.total_payable):,.0f}.")
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception('Interest calculation after disbursement failed')
+
+        flash(message, 'success')
         return redirect(url_for('loans.view_loan', id=id))
 
-    return render_template('loans/disburse.html', loan=loan)
+    return render_template('loans/disburse.html', loan=loan, today=today_kampala())
 
 
 @loans.route('/<int:id>/repay', methods=['GET', 'POST'])
@@ -458,6 +518,14 @@ def record_repayment(id):
             payment_date = datetime.strptime(request.form.get('payment_date'), '%Y-%m-%d').date()
         except ValueError:
             flash('Invalid payment date!', 'danger')
+            return redirect(url_for('loans.record_repayment', id=id))
+
+        if payment_date > today_kampala():
+            flash('The payment date cannot be in the future!', 'danger')
+            return redirect(url_for('loans.record_repayment', id=id))
+        if loan.disbursement_date and payment_date < loan.disbursement_date:
+            flash(f'The payment date cannot be before the loan was disbursed '
+                  f'({loan.disbursement_date.strftime("%d/%m/%Y")})!', 'danger')
             return redirect(url_for('loans.record_repayment', id=id))
 
         # Generate receipt number
@@ -519,7 +587,7 @@ def record_repayment(id):
         flash(f'Repayment recorded successfully! Receipt: {receipt_number}', 'success')
         return redirect(url_for('loans.view_loan', id=id))
 
-    return render_template('loans/repay.html', loan=loan)
+    return render_template('loans/repay.html', loan=loan, today=today_kampala())
 
 
 def _resolve_guarantor_slot(loan):

@@ -161,6 +161,14 @@ Current business rules (see also memory `project_loan_rules.md`):
   is pushed out by the number of days frozen (the clock is paused), otherwise the stale
   due date would make the next `extend-overdue-loans` run bill every frozen month. Schema added
   via `migrations/add_loan_interest_freeze.py`.
+- **Backdating (loans entered late):** the approve form has an Approval Date (default today);
+  disbursement and repayment dates were already editable. Date chain, same day allowed:
+  application date (`Loan.application_date()`, Kampala date of `created_at`) <= approval <=
+  disbursement <= payment, none after today (Kampala). On disbursement
+  `apply_overdue_extensions(loan_id=...)` runs at once and the flash message reports the interest
+  added, so past repayments can then be entered with Record Payment. Backdated approval/disbursement
+  is audit-logged (`LoanApprovalBackdated` / `LoanDisbursementBackdated`). Re-approving a loan resets
+  the approval date to the form value (default today).
 - **Non-member loans:** the applicant is always a real member, but a loan can be flagged
   `Loan.is_non_member` (checkbox on apply/edit, optional `non_member_name`/`non_member_phone`).
   Application fee defaults are settings `LOAN_APPLICATION_FEE_MEMBER` (20,000) and

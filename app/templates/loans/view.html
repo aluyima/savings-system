@@ -668,6 +668,11 @@
                         <label for="amount_approved" class="form-label">Approved Amount (UGX)</label>
                         <input type="number" class="form-control mb-2" id="amount_approved" name="amount_approved"
                                value="{{ loan.amount_requested }}" step="1000" min="1000" required>
+                        <label for="approval_date" class="form-label">Approval Date</label>
+                        <input type="date" class="form-control mb-1" id="approval_date" name="approval_date"
+                               value="{{ today.isoformat() }}" max="{{ today.isoformat() }}"
+                               {% if loan.application_date() %}min="{{ loan.application_date().isoformat() }}"{% endif %}>
+                        <div class="form-text mb-2">Change this only if the loan was approved earlier and is being entered late.</div>
                         <label for="approval_notes" class="form-label">Notes</label>
                         <textarea class="form-control mb-2" id="approval_notes" name="approval_notes" rows="2"></textarea>
                         <button type="submit" class="btn btn-success btn-sm w-100">
