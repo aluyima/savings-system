@@ -432,6 +432,42 @@
             </div>
             {% endif %}
 
+            <!-- Correct wrongly entered dates (SuperAdmin only) -->
+            {% if current_user.is_super_admin() and loan.approval_date %}
+            <div class="card mb-4 border-warning">
+                <div class="card-header bg-warning">
+                    <h5 class="mb-0"><i class="bi bi-calendar2-check"></i> Correct Dates</h5>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ url_for('loans.correct_approval_date', id=loan.id) }}" class="mb-3">
+                        <label for="fix_approval_date" class="form-label small">Approval date (now {{ loan.approval_date.strftime('%d/%m/%Y') }})</label>
+                        <input type="date" class="form-control form-control-sm mb-2" id="fix_approval_date" name="approval_date"
+                               value="{{ loan.approval_date.isoformat() }}" max="{{ today.isoformat() }}" required>
+                        <textarea class="form-control form-control-sm mb-2" name="reason" rows="2" required minlength="5"
+                                  placeholder="Reason for the correction"></textarea>
+                        <button type="submit" class="btn btn-outline-dark btn-sm w-100">Correct approval date</button>
+                    </form>
+                    {% if loan.disbursement_date and loan.status in ['Active', 'Disbursed', 'Completed'] %}
+                    <hr>
+                    {% if loan.interest_frozen %}
+                    <p class="small text-muted mb-0">Unfreeze interest before correcting the disbursement date.</p>
+                    {% else %}
+                    <form method="POST" action="{{ url_for('loans.correct_disbursement_date', id=loan.id) }}"
+                          onsubmit="return confirm('Recalculate this loan from the corrected disbursement date? The due date and overdue interest will be rebuilt; payments are kept.');">
+                        <label for="fix_disbursement_date" class="form-label small">Disbursement date (now {{ loan.disbursement_date.strftime('%d/%m/%Y') }})</label>
+                        <input type="date" class="form-control form-control-sm mb-1" id="fix_disbursement_date" name="disbursement_date"
+                               value="{{ loan.disbursement_date.isoformat() }}" max="{{ today.isoformat() }}" required>
+                        <div class="form-text mb-2">The loan is recalculated: due date, period interest and overdue months are rebuilt from the new date. Recorded payments are kept.</div>
+                        <textarea class="form-control form-control-sm mb-2" name="reason" rows="2" required minlength="5"
+                                  placeholder="Reason for the correction"></textarea>
+                        <button type="submit" class="btn btn-warning btn-sm w-100">Correct disbursement date &amp; recalculate</button>
+                    </form>
+                    {% endif %}
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+
             <!-- Interest Freeze (SuperAdmin only) -->
             {% if current_user.is_super_admin() and (loan.can_freeze_interest() or loan.interest_frozen) %}
             <div class="card mb-4 border-info">

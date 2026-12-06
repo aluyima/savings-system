@@ -1195,6 +1195,140 @@ def _notify_repayment_deleted(loan, receipt_number, amount, reason):
         )
 
 
+def _notify_dates_corrected(loan, what, old, new, reason):
+    """Tell the borrower and the executives that a loan date was corrected."""
+    from app.models.notification import Notification
+    from app.models.user import User
+
+    title = f'Loan {loan.loan_number} dates corrected'
+    message = (f'The {what} of loan {loan.loan_number} was corrected from {old.strftime("%d/%m/%Y")} to '
+               f'{new.strftime("%d/%m/%Y")}. Reason: {reason}. Total payable is UGX '
+               f'{float(loan.total_payable or 0):,.0f} and the balance UGX {float(loan.balance or 0):,.0f}.')
+    link = f'/loans/{loan.id}'
+    if loan.member and getattr(loan.member, 'user', None):
+        Notification.create_notification(
+            user_id=loan.member.user.id, title=title, message=message,
+            notification_type='Warning', category='Loan', link_url=link, priority='High')
+    exec_ids = [u.id for u in User.query.filter(User.role.in_(['Executive', 'SuperAdmin'])).all()]
+    if exec_ids:
+        Notification.create_bulk_notification(
+            user_ids=exec_ids, title=title, message=message,
+            notification_type='Warning', category='Loan', link_url=link, priority='High')
+
+
+def _read_correction_form(loan, field):
+    """Parse and sanity-check a corrected date + reason. Returns (date, reason) or (None, None)."""
+    reason = (request.form.get('reason') or '').strip()
+    if len(reason) < 5:
+        flash('Please give a reason for the correction (at least 5 characters).', 'danger')
+        return None, None
+    try:
+        new_date = datetime.strptime(request.form.get(field) or '', '%Y-%m-%d').date()
+    except ValueError:
+        flash('Invalid date!', 'danger')
+        return None, None
+    if new_date > today_kampala():
+        flash('The date cannot be in the future!', 'danger')
+        return None, None
+    return new_date, reason
+
+
+@loans.route('/<int:id>/correct-approval-date', methods=['POST'])
+@login_required
+@super_admin_required
+def correct_approval_date(id):
+    """Correct a wrongly entered approval date (SuperAdmin only)."""
+    loan = Loan.query.get_or_404(id)
+    if not loan.approval_date:
+        flash('This loan has not been approved yet.', 'warning')
+        return redirect(url_for('loans.view_loan', id=id))
+    new_date, reason = _read_correction_form(loan, 'approval_date')
+    if not new_date:
+        return redirect(url_for('loans.view_loan', id=id))
+    applied_on = loan.application_date()
+    if applied_on and new_date < applied_on:
+        flash(f'The approval date cannot be before the application date ({applied_on.strftime("%d/%m/%Y")})!', 'danger')
+        return redirect(url_for('loans.view_loan', id=id))
+    if loan.disbursement_date and new_date > loan.disbursement_date:
+        flash(f'The approval date cannot be after the disbursement date ({loan.disbursement_date.strftime("%d/%m/%Y")})!', 'danger')
+        return redirect(url_for('loans.view_loan', id=id))
+
+    old = loan.approval_date
+    loan.approval_date = new_date
+    entry = (f"[{now_kampala().strftime('%Y-%m-%d %H:%M')} EAT] Approval date corrected by "
+             f"{current_user.username} from {old.isoformat()} to {new_date.isoformat()}. Reason: {reason}")
+    loan.recovery_notes = (loan.recovery_notes + "\n" + entry) if loan.recovery_notes else entry
+    db.session.commit()
+
+    from app.models.audit import AuditLog
+    AuditLog.log_action(
+        user_id=current_user.id, action_type='LoanApprovalDateCorrected', entity_type='Loan',
+        entity_id=loan.id,
+        description=f'Approval date of loan {loan.loan_number} corrected from {old.isoformat()} to '
+                    f'{new_date.isoformat()}. Reason: {reason}',
+        ip_address=request.remote_addr, user_agent=request.user_agent.string)
+    _notify_dates_corrected(loan, 'approval date', old, new_date, reason)
+    flash('Approval date corrected.', 'success')
+    return redirect(url_for('loans.view_loan', id=id))
+
+
+@loans.route('/<int:id>/correct-disbursement-date', methods=['POST'])
+@login_required
+@super_admin_required
+def correct_disbursement_date(id):
+    """Correct a wrongly entered disbursement date and recalculate the loan (SuperAdmin only).
+
+    The due date, the original-period interest and any overdue extensions are rebuilt from
+    the corrected date; recorded repayments are kept and the balance recomputed from them.
+    """
+    loan = Loan.query.get_or_404(id)
+    if loan.status not in ['Active', 'Disbursed', 'Completed'] or not loan.disbursement_date:
+        flash('Only disbursed loans have a disbursement date to correct.', 'warning')
+        return redirect(url_for('loans.view_loan', id=id))
+    if loan.interest_frozen:
+        flash('Unfreeze interest on this loan before correcting its disbursement date.', 'warning')
+        return redirect(url_for('loans.view_loan', id=id))
+    new_date, reason = _read_correction_form(loan, 'disbursement_date')
+    if not new_date:
+        return redirect(url_for('loans.view_loan', id=id))
+    if loan.approval_date and new_date < loan.approval_date:
+        flash(f'The disbursement date cannot be before the approval date ({loan.approval_date.strftime("%d/%m/%Y")})!', 'danger')
+        return redirect(url_for('loans.view_loan', id=id))
+    first_payment = db.session.query(func.min(LoanRepayment.payment_date)).filter_by(loan_id=loan.id).scalar()
+    if first_payment and new_date > first_payment:
+        flash(f'The disbursement date cannot be after the first recorded payment '
+              f'({first_payment.strftime("%d/%m/%Y")}). Reverse or re-date that payment first.', 'danger')
+        return redirect(url_for('loans.view_loan', id=id))
+
+    old = loan.disbursement_date
+    total_before, due_before = float(loan.total_payable or 0), loan.due_date
+    loan.recalculate_from_disbursement(new_date)
+    db.session.flush()
+    result = apply_overdue_extensions(loan_id=loan.id)   # re-charge the months now elapsed
+    db.session.refresh(loan)
+
+    entry = (f"[{now_kampala().strftime('%Y-%m-%d %H:%M')} EAT] Disbursement date corrected by "
+             f"{current_user.username} from {old.isoformat()} to {new_date.isoformat()}. Loan recalculated: "
+             f"total payable UGX {total_before:,.0f} -> {float(loan.total_payable):,.0f}, due date "
+             f"{due_before.strftime('%d/%m/%Y') if due_before else '-'} -> {loan.due_date.strftime('%d/%m/%Y')}. "
+             f"Reason: {reason}")
+    loan.recovery_notes = (loan.recovery_notes + "\n" + entry) if loan.recovery_notes else entry
+    db.session.commit()
+
+    from app.models.audit import AuditLog
+    AuditLog.log_action(
+        user_id=current_user.id, action_type='LoanDisbursementDateCorrected', entity_type='Loan',
+        entity_id=loan.id,
+        description=f'Disbursement date of loan {loan.loan_number} corrected from {old.isoformat()} to '
+                    f'{new_date.isoformat()}; total payable {total_before:,.0f} -> '
+                    f'{float(loan.total_payable):,.0f}. Reason: {reason}',
+        ip_address=request.remote_addr, user_agent=request.user_agent.string)
+    _notify_dates_corrected(loan, 'disbursement date', old, new_date, reason)
+    flash(f'Disbursement date corrected. Total payable is now UGX {float(loan.total_payable):,.0f}, '
+          f'balance UGX {float(loan.balance or 0):,.0f}, due {loan.due_date.strftime("%d/%m/%Y")}.', 'success')
+    return redirect(url_for('loans.view_loan', id=id))
+
+
 @loans.route('/<int:id>/freeze-interest', methods=['POST'])
 @login_required
 @super_admin_required

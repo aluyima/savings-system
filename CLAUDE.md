@@ -169,6 +169,16 @@ Current business rules (see also memory `project_loan_rules.md`):
   added, so past repayments can then be entered with Record Payment. Backdated approval/disbursement
   is audit-logged (`LoanApprovalBackdated` / `LoanDisbursementBackdated`). Re-approving a loan resets
   the approval date to the form value (default today).
+- **Correcting wrong dates (SuperAdmin only):** `POST /loans/<id>/correct-approval-date` and
+  `/correct-disbursement-date` (card on the loan page), reason required, audit-logged
+  (`LoanApprovalDateCorrected` / `LoanDisbursementDateCorrected`), noted in `recovery_notes`,
+  borrower + executives notified. Same date chain as entry; disbursement can't move after the first
+  recorded payment and is blocked while interest is frozen. Disbursement correction recalculates
+  (`Loan.recalculate_from_disbursement()`): period reset to `period - extension_count`, due date and
+  total payable rebuilt from the new date, balance/status recomputed from existing repayments
+  (payments are never touched), then `apply_overdue_extensions` re-charges elapsed months. A loan
+  already paid in full is not re-charged (the rule needs a balance); if the corrected terms are lower
+  than what was paid the balance goes negative (overpaid) and the loan stays Completed.
 - **Non-member loans:** the applicant is always a real member, but a loan can be flagged
   `Loan.is_non_member` (checkbox on apply/edit, optional `non_member_name`/`non_member_phone`).
   Application fee defaults are settings `LOAN_APPLICATION_FEE_MEMBER` (20,000) and

@@ -204,6 +204,28 @@ class Loan(db.Model):
             self.status = 'Active'
         return self.balance
 
+    def recalculate_from_disbursement(self, new_date):
+        """Rebuild the loan's terms from a corrected disbursement date (SuperAdmin fix).
+
+        Strips overdue extensions back to the original period, sets the due date from the
+        new date, recomputes total payable for that period and the balance/status from the
+        repayments that exist (payments are never touched). The caller then re-applies the
+        overdue rule (``apply_overdue_extensions``) so months already elapsed are charged
+        again from the corrected date.
+        """
+        from dateutil.relativedelta import relativedelta
+        base_months = max((self.repayment_period_months or 1) - (self.extension_count or 0), 1)
+        self.disbursement_date = new_date
+        self.repayment_period_months = base_months
+        self.extension_count = 0
+        self.due_date = new_date + relativedelta(months=base_months)
+        principal = float(self.amount_approved or 0)
+        rate = float(self.interest_rate or 0) / 100
+        self.total_payable = principal + principal * rate * base_months
+        self.recompute_from_repayments()
+        if self.status in ['Active', 'Disbursed'] and float(self.balance or 0) <= 0:
+            self.status = 'Completed'
+
     def application_date(self):
         """Kampala date the application was entered (None if unknown)."""
         from app.utils.timeutils import utc_to_kampala_date
