@@ -8,7 +8,7 @@ Columns added:
     is_non_member     BOOLEAN  (default 0)
     non_member_name   VARCHAR(100)
     non_member_phone  VARCHAR(20)
-    extension_count   INTEGER  (default 0)
+    extension_count   INTEGER  (default 0; back-filled from recovery_notes)
 
 Usage:
     python migrations/add_loan_nonmember_and_extensions.py --auto   # Run without confirmation
@@ -68,6 +68,19 @@ def migrate(auto_confirm=False):
                 print(f"→ Adding '{name}'...")
                 db.session.execute(text(f"ALTER TABLE loans ADD COLUMN {name} {coltype}"))
                 added += 1
+
+            # Back-fill extension_count for loans extended before the column existed,
+            # by reading the "Auto-extended N month(s)" lines in recovery_notes.
+            from app.utils.loan_reminders import count_extensions_in_notes
+            rows = db.session.execute(text(
+                "SELECT id, recovery_notes FROM loans "
+                "WHERE recovery_notes LIKE '%Auto-extended%' "
+                "AND (extension_count IS NULL OR extension_count = 0)")).fetchall()
+            for loan_id, notes in rows:
+                db.session.execute(
+                    text("UPDATE loans SET extension_count = :n WHERE id = :id"),
+                    {'n': count_extensions_in_notes(notes), 'id': loan_id})
+            print(f"→ Back-filled extension_count for {len(rows)} loan(s)")
 
             db.session.commit()
 

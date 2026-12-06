@@ -18,6 +18,7 @@ from reportlab.pdfgen import canvas
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from reportlab.lib import colors
+from app.utils.timeutils import now_kampala, today_kampala
 
 contributions = Blueprint('contributions', __name__, url_prefix='/contributions')
 
@@ -106,13 +107,13 @@ def add_contribution():
                 return redirect(url_for('contributions.add_contribution'))
 
         if not payment_date:
-            payment_date = date.today()
+            payment_date = today_kampala()
 
         # Parse contribution month
         contribution_month = request.form.get('contribution_month')
         if not contribution_month:
             # Default to current month
-            contribution_month = date.today().strftime('%Y-%m')
+            contribution_month = today_kampala().strftime('%Y-%m')
 
         # Parse amount
         try:
@@ -154,7 +155,7 @@ def add_contribution():
 
     # GET request - show form
     # Get current month as default
-    current_month = date.today().strftime('%Y-%m')
+    current_month = today_kampala().strftime('%Y-%m')
 
     # Get all active members for dropdown
     members = Member.query.filter_by(status='Active').order_by(Member.member_number).all()
@@ -323,7 +324,7 @@ def batch_contributions():
             try:
                 payment_date = datetime.strptime(payment_dates[i], '%Y-%m-%d').date()
             except (ValueError, IndexError):
-                payment_date = date.today()
+                payment_date = today_kampala()
 
             # Get transaction reference
             transaction_reference = transaction_references[i] if i < len(transaction_references) else None
@@ -362,7 +363,7 @@ def batch_contributions():
     # GET request - show batch form
     # Get all active members
     members = Member.query.filter_by(status='Active').order_by(Member.member_number).all()
-    current_month = date.today().strftime('%Y-%m')
+    current_month = today_kampala().strftime('%Y-%m')
 
     return render_template('contributions/batch.html', members=members, current_month=current_month)
 
@@ -425,7 +426,7 @@ def generate_receipt(id):
     elements.append(Paragraph("Thank you for your contribution!", normal_style))
     elements.append(Spacer(1, 0.3*inch))
     elements.append(Paragraph(f"Recorded by: {contribution.recorder.member.full_name}", normal_style))
-    elements.append(Paragraph(f"Date Generated: {datetime.now().strftime('%d/%m/%Y %H:%M')}", normal_style))
+    elements.append(Paragraph(f"Date Generated: {now_kampala().strftime('%d/%m/%Y %H:%M')}", normal_style))
 
     # Build PDF
     doc.build(elements)
@@ -444,7 +445,7 @@ def generate_receipt(id):
 def contributions_summary():
     """View contributions summary and statistics"""
     # Get current year
-    current_year = date.today().year
+    current_year = today_kampala().year
     year = request.args.get('year', current_year, type=int)
 
     # Monthly summary for the year

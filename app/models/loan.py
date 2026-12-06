@@ -4,6 +4,7 @@ Handles loan applications, approvals, and repayments
 """
 from app import db
 from datetime import datetime, date
+from app.utils.timeutils import today_kampala
 
 
 class Loan(db.Model):
@@ -203,24 +204,6 @@ class Loan(db.Model):
             self.status = 'Active'
         return self.balance
 
-    def extend_one_month(self):
-        """Extend the repayment period by one month, adding one month's interest on
-        the principal and pushing the due date out a month.
-
-        Used by the automatic overdue-extension job. Returns the interest added.
-        """
-        from dateutil.relativedelta import relativedelta
-        principal = float(self.amount_approved or 0)
-        rate = float(self.interest_rate or 0) / 100
-        added_interest = principal * rate
-        self.repayment_period_months = (self.repayment_period_months or 0) + 1
-        self.extension_count = (self.extension_count or 0) + 1
-        self.total_payable = float(self.total_payable or 0) + added_interest
-        self.balance = float(self.balance or 0) + added_interest
-        if self.due_date:
-            self.due_date = self.due_date + relativedelta(months=1)
-        return added_interest
-
     def application_fee_default(self):
         """Standard application fee for this loan (UGX): higher for non-member loans.
 
@@ -270,7 +253,7 @@ class Loan(db.Model):
         if not self.disbursement_date:
             return 0
         from dateutil.relativedelta import relativedelta
-        today = date.today()
+        today = today_kampala()
         if today <= self.disbursement_date:
             return 0
         return relativedelta(today, self.disbursement_date).months + \

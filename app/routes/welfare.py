@@ -11,6 +11,7 @@ from app.utils.decorators import executive_required
 from datetime import datetime, date
 from decimal import Decimal
 from sqlalchemy import func
+from app.utils.timeutils import now_kampala, today_kampala
 
 welfare = Blueprint('welfare', __name__, url_prefix='/welfare')
 
@@ -80,7 +81,7 @@ def submit_request():
             return redirect(url_for('welfare.submit_request'))
 
         # Generate request number
-        today = date.today()
+        today = today_kampala()
         year = today.year
         prefix = f'WR-{year}-'
 
@@ -300,7 +301,7 @@ def record_payment(id):
         import os
 
         withdrawal_filename = secure_filename(withdrawal_file.filename)
-        withdrawal_timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        withdrawal_timestamp = now_kampala().strftime('%Y%m%d_%H%M%S')
         withdrawal_unique_filename = f"{voucher_number}_withdrawal_{withdrawal_timestamp}_{withdrawal_filename}"
 
         withdrawal_folder = os.path.join(current_app.config['UPLOAD_FOLDER'], 'welfare_withdrawals')
@@ -311,7 +312,7 @@ def record_payment(id):
 
         # Save beneficiary receipt
         receipt_filename = secure_filename(receipt_file.filename)
-        receipt_timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        receipt_timestamp = now_kampala().strftime('%Y%m%d_%H%M%S')
         receipt_unique_filename = f"{voucher_number}_receipt_{receipt_timestamp}_{receipt_filename}"
 
         receipts_folder = os.path.join(current_app.config['UPLOAD_FOLDER'], 'welfare_receipts')

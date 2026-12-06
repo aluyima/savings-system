@@ -15,6 +15,8 @@ from app.utils.decorators import executive_required
 from datetime import datetime, date
 from sqlalchemy import func, extract, and_, or_
 from decimal import Decimal
+from app.utils.timeutils import today_kampala
+from app.utils.loan_reminders import catch_up_overdue_interest
 
 reports = Blueprint('reports', __name__, url_prefix='/reports')
 
@@ -36,12 +38,12 @@ def financial_summary():
 
     # Default to current year if no dates provided
     if not start_date_str:
-        start_date = date(date.today().year, 1, 1)
+        start_date = date(today_kampala().year, 1, 1)
     else:
         start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
 
     if not end_date_str:
-        end_date = date.today()
+        end_date = today_kampala()
     else:
         end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date()
 
@@ -159,12 +161,12 @@ def member_statement(member_id):
     end_date_str = request.args.get('end_date')
 
     if not start_date_str:
-        start_date = date(date.today().year, 1, 1)
+        start_date = date(today_kampala().year, 1, 1)
     else:
         start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
 
     if not end_date_str:
-        end_date = date.today()
+        end_date = today_kampala()
     else:
         end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date()
 
@@ -185,7 +187,8 @@ def member_statement(member_id):
 
     contributions_total = sum(c.amount for c in contributions)
 
-    # Loans
+    # Loans (bring overdue interest up to date first)
+    catch_up_overdue_interest(member_id=member_id)
     loans = Loan.query.filter_by(member_id=member_id).all()
     loans_total_borrowed = sum(l.amount_approved for l in loans if l.amount_approved)
     loans_total_repaid = sum(l.total_paid for l in loans)
@@ -221,7 +224,7 @@ def contributions_report():
     month = request.args.get('month', type=int)
 
     if not year:
-        year = date.today().year
+        year = today_kampala().year
 
     # Build query - contribution_month is VARCHAR in format 'YYYY-MM'
     query = Contribution.query
@@ -278,6 +281,7 @@ def loans_report():
         abort(403)
     status_filter = request.args.get('status', '')
 
+    catch_up_overdue_interest()
     query = Loan.query
 
     if status_filter:
@@ -314,7 +318,7 @@ def welfare_report():
     year = request.args.get('year', type=int)
 
     if not year:
-        year = date.today().year
+        year = today_kampala().year
 
     # Get welfare requests for the year
     requests = WelfareRequest.query.filter(
@@ -353,7 +357,7 @@ def meetings_report():
     year = request.args.get('year', type=int)
 
     if not year:
-        year = date.today().year
+        year = today_kampala().year
 
     meetings = Meeting.query.filter(
         extract('year', Meeting.meeting_date) == year

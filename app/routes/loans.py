@@ -12,6 +12,7 @@ from app.utils.loan_reminders import catch_up_overdue_interest
 from datetime import datetime, date, timedelta
 from decimal import Decimal, InvalidOperation
 from sqlalchemy import func, extract
+from app.utils.timeutils import now_kampala, today_kampala
 
 loans = Blueprint('loans', __name__, url_prefix='/loans')
 
@@ -170,7 +171,7 @@ def apply():
 
                     # Save file with unique name
                     filename = secure_filename(file.filename)
-                    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+                    timestamp = now_kampala().strftime('%Y%m%d_%H%M%S')
                     unique_filename = f"{member.member_number}_{timestamp}_{filename}"
                     file_path = os.path.join(collateral_folder, unique_filename)
                     file.save(file_path)
@@ -181,7 +182,7 @@ def apply():
                     return redirect(url_for('loans.apply'))
 
         # Generate loan number
-        today = date.today()
+        today = today_kampala()
         year = today.year
         prefix = f'LN-{year}-'
 
@@ -287,7 +288,7 @@ def view_loan(id):
 
     # Pass today's date for due date calculations
     from datetime import date
-    today = date.today()
+    today = today_kampala()
 
     return render_template('loans/view.html', loan=loan, repayments=repayments, today=today)
 
@@ -328,7 +329,7 @@ def approve_loan(id):
         return redirect(url_for('loans.view_loan', id=id))
 
     loan.approval_notes = request.form.get('approval_notes')
-    loan.approval_date = date.today()
+    loan.approval_date = today_kampala()
     loan.executive_approved = True
     loan.status = 'Approved'
 
@@ -358,7 +359,7 @@ def reject_loan(id):
 
     loan.status = 'Rejected'
     loan.approval_notes = request.form.get('rejection_reason')
-    loan.approval_date = date.today()
+    loan.approval_date = today_kampala()
 
     db.session.commit()
 
@@ -399,7 +400,7 @@ def disburse_loan(id):
             import os
 
             filename = secure_filename(file.filename)
-            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+            timestamp = now_kampala().strftime('%Y%m%d_%H%M%S')
             unique_filename = f"{loan.loan_number}_{timestamp}_{filename}"
 
             # Create disbursement folder if it doesn't exist
@@ -584,14 +585,14 @@ def approve_as_guarantor(id):
             flash('This guarantor has already responded to the request!', 'warning')
             return redirect(url_for('loans.view_loan', id=id))
         loan.guarantor1_approved = True
-        loan.guarantor1_approval_date = datetime.now()
+        loan.guarantor1_approval_date = now_kampala()
         guarantor_num = 1
     else:  # is_guarantor2
         if loan.guarantor2_approved is not None:
             flash('This guarantor has already responded to the request!', 'warning')
             return redirect(url_for('loans.view_loan', id=id))
         loan.guarantor2_approved = True
-        loan.guarantor2_approval_date = datetime.now()
+        loan.guarantor2_approval_date = now_kampala()
         guarantor_num = 2
 
     # Check if both guarantors have approved
@@ -671,7 +672,7 @@ def decline_as_guarantor(id):
             flash('This guarantor has already responded to the request!', 'warning')
             return redirect(url_for('loans.view_loan', id=id))
         loan.guarantor1_approved = False
-        loan.guarantor1_approval_date = datetime.now()
+        loan.guarantor1_approval_date = now_kampala()
         loan.guarantor1_rejection_reason = rejection_reason
         guarantor_num = 1
     else:  # is_guarantor2
@@ -679,7 +680,7 @@ def decline_as_guarantor(id):
             flash('This guarantor has already responded to the request!', 'warning')
             return redirect(url_for('loans.view_loan', id=id))
         loan.guarantor2_approved = False
-        loan.guarantor2_approval_date = datetime.now()
+        loan.guarantor2_approval_date = now_kampala()
         loan.guarantor2_rejection_reason = rejection_reason
         guarantor_num = 2
 
@@ -868,7 +869,7 @@ def cancel_loan(id):
     old_status = loan.status
     loan.status = 'Rejected'
     loan.approval_notes = f'Canceled by applicant (was {old_status})'
-    loan.approval_date = date.today()
+    loan.approval_date = today_kampala()
 
     db.session.commit()
 
@@ -906,7 +907,7 @@ def record_application_fee(id):
 
     fee_date_raw = request.form.get('fee_date')
     try:
-        fee_date = datetime.strptime(fee_date_raw, '%Y-%m-%d').date() if fee_date_raw else date.today()
+        fee_date = datetime.strptime(fee_date_raw, '%Y-%m-%d').date() if fee_date_raw else today_kampala()
     except ValueError:
         flash('Invalid fee date!', 'danger')
         return redirect(url_for('loans.view_loan', id=id))
@@ -968,6 +969,8 @@ def shorten_loan(id):
     old_total = float(loan.total_payable or 0)
 
     loan.repayment_period_months = new_months
+    # The shortened period replaces any overdue extensions (interest is recomputed for it)
+    loan.extension_count = 0
     loan.recompute_payable()
 
     db.session.commit()
@@ -1064,7 +1067,7 @@ def delete_repayment(id, repayment_id):
     loan.recompute_from_repayments()
 
     # Keep a permanent trace on the loan itself, not just in the audit log
-    entry = (f"[{datetime.utcnow().strftime('%Y-%m-%d %H:%M')} UTC] Repayment {receipt_number} of "
+    entry = (f"[{now_kampala().strftime('%Y-%m-%d %H:%M')} EAT] Repayment {receipt_number} of "
              f"UGX {amount:,.0f} dated {payment_date.strftime('%d/%m/%Y')} was deleted by "
              f"{current_user.username}. Reason: {reason}")
     loan.recovery_notes = f'{loan.recovery_notes}\n{entry}' if loan.recovery_notes else entry
@@ -1148,11 +1151,11 @@ def freeze_interest(id):
         return redirect(url_for('loans.view_loan', id=id))
 
     loan.interest_frozen = True
-    loan.interest_frozen_date = datetime.utcnow()
+    loan.interest_frozen_date = now_kampala()
     loan.interest_frozen_by = current_user.id
     loan.interest_frozen_reason = reason
 
-    entry = (f"[{datetime.utcnow().strftime('%Y-%m-%d %H:%M')} UTC] Interest frozen by "
+    entry = (f"[{now_kampala().strftime('%Y-%m-%d %H:%M')} EAT] Interest frozen by "
              f"{current_user.username} at balance UGX {float(loan.balance or 0):,.0f}. Reason: {reason}")
     loan.recovery_notes = f'{loan.recovery_notes}\n{entry}' if loan.recovery_notes else entry
 
@@ -1204,7 +1207,8 @@ def unfreeze_interest(id):
     # charge a month's interest for every month of the freeze.
     frozen_days = 0
     if loan.interest_frozen_date and loan.due_date:
-        frozen_days = max((datetime.utcnow() - loan.interest_frozen_date).days, 0)
+        # Calendar days in Kampala (interest_frozen_date is stored as Kampala wall-clock time)
+        frozen_days = max((today_kampala() - loan.interest_frozen_date.date()).days, 0)
         loan.due_date = loan.due_date + timedelta(days=frozen_days)
 
     loan.interest_frozen = False
@@ -1212,7 +1216,7 @@ def unfreeze_interest(id):
     loan.interest_frozen_by = None
     loan.interest_frozen_reason = None
 
-    entry = (f"[{datetime.utcnow().strftime('%Y-%m-%d %H:%M')} UTC] Interest unfrozen by "
+    entry = (f"[{now_kampala().strftime('%Y-%m-%d %H:%M')} EAT] Interest unfrozen by "
              f"{current_user.username}. Due date moved out {frozen_days} day(s) to exclude "
              f"the frozen period; new due date "
              f"{loan.due_date.strftime('%d/%m/%Y') if loan.due_date else 'n/a'}. Reason: {reason}")

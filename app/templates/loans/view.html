@@ -121,7 +121,7 @@
                                         {% if charge.frozen %}
                                         <div class="text-warning"><i class="bi bi-snow"></i> Interest frozen since {{ loan.interest_frozen_date.strftime('%d/%m/%Y') if loan.interest_frozen_date else '-' }} &mdash; no further charges</div>
                                         {% else %}
-                                        <small class="text-muted">If unpaid, another {{ loan.interest_rate|int }}% interest
+                                        <small class="text-muted">If unpaid, another {{ '%g'|format(loan.interest_rate|float) }}% interest
                                             ({{ format_currency(charge.amount) }}) is added on {{ charge.date.strftime('%d/%m/%Y') }}
                                             and the period increases by one month.</small>
                                         {% endif %}
@@ -745,7 +745,7 @@
                     <form method="POST" action="{{ url_for('loans.record_application_fee', id=loan.id) }}">
                         <label for="amount" class="form-label">Amount (UGX)</label>
                         <input type="number" class="form-control mb-2" id="amount" name="amount" step="100" min="0"
-                               required value="{{ loan.application_fee_amount or loan.application_fee_default() }}">
+                               required value="{{ loan.application_fee_amount if loan.application_fee_amount is not none else loan.application_fee_default() }}">
                         <label for="fee_date" class="form-label">Date Deposited</label>
                         <input type="date" class="form-control mb-2" id="fee_date" name="fee_date"
                                required value="{{ loan.application_fee_date.isoformat() if loan.application_fee_date else '' }}">

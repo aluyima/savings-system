@@ -15,6 +15,7 @@ from app.utils.decorators import password_change_required
 from app.utils.loan_reminders import catch_up_overdue_interest
 from sqlalchemy import func, extract
 from datetime import datetime, date, timedelta
+from app.utils.timeutils import today_kampala
 
 main = Blueprint('main', __name__)
 
@@ -51,7 +52,7 @@ def executive_dashboard():
     ).count()
 
     # Current month contributions
-    current_month = date.today().strftime('%Y-%m')
+    current_month = today_kampala().strftime('%Y-%m')
     month_contributions = Contribution.query.filter_by(contribution_month=current_month).count()
 
     # Total contributed this month
@@ -72,7 +73,7 @@ def executive_dashboard():
     # Last month's final collection, for a like-for-like comparison. Members pay
     # towards the end of the month, so most of the month this is the only real
     # money figure the treasurer has to look at.
-    prev = date.today().replace(day=1) - timedelta(days=1)
+    prev = today_kampala().replace(day=1) - timedelta(days=1)
     last_month = prev.strftime('%Y-%m')
     last_month_label = prev.strftime('%B')
     last_month_total = db.session.query(func.sum(Contribution.amount)).filter_by(
@@ -101,7 +102,7 @@ def executive_dashboard():
 
     # Upcoming meetings
     upcoming_meetings = Meeting.query.filter(
-        Meeting.meeting_date >= date.today(),
+        Meeting.meeting_date >= today_kampala(),
         Meeting.status == 'Scheduled'
     ).order_by(Meeting.meeting_date).limit(3).all()
 
@@ -139,7 +140,7 @@ def auditor_dashboard():
 
     # Financial summary
     from sqlalchemy import func, extract
-    current_year = date.today().year
+    current_year = today_kampala().year
 
     # Total contributions this year
     year_contributions = db.session.query(func.sum(Contribution.amount)).filter(
@@ -173,7 +174,8 @@ def auditor_dashboard():
 
 def member_dashboard():
     """Dashboard for regular Member users"""
-    catch_up_overdue_interest()
+    # Only this member's own loans: a member page load must not write other people's loans
+    catch_up_overdue_interest(member_id=current_user.member.id)
     member = current_user.member
 
     # Member's contribution summary
@@ -182,7 +184,7 @@ def member_dashboard():
     qualified = member.qualified_for_benefits
 
     # Current month status
-    current_month = date.today().strftime('%Y-%m')
+    current_month = today_kampala().strftime('%Y-%m')
     month_contribution = Contribution.query.filter_by(
         member_id=member.id,
         contribution_month=current_month
@@ -215,7 +217,7 @@ def member_dashboard():
 
     # Upcoming meetings
     upcoming_meetings = Meeting.query.filter(
-        Meeting.meeting_date >= date.today(),
+        Meeting.meeting_date >= today_kampala(),
         Meeting.status == 'Scheduled'
     ).order_by(Meeting.meeting_date).limit(2).all()
 

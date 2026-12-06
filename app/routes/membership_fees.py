@@ -10,6 +10,7 @@ from app.models.contribution import Receipt
 from app.utils.decorators import executive_required
 from datetime import datetime, date
 from decimal import Decimal
+from app.utils.timeutils import now_kampala, today_kampala
 
 membership_fees = Blueprint('membership_fees', __name__, url_prefix='/membership-fees')
 
@@ -89,7 +90,7 @@ def record_payment(member_id):
                 return redirect(url_for('membership_fees.record_payment', member_id=member_id))
 
         if not payment_date:
-            payment_date = date.today()
+            payment_date = today_kampala()
 
         # Validate transaction reference
         transaction_reference = request.form.get('transaction_reference', '').strip()
@@ -101,7 +102,7 @@ def record_payment(member_id):
         membership_fee = current_app.config['MEMBERSHIP_FEE']
 
         # Generate receipt number
-        today = date.today()
+        today = today_kampala()
         year = today.year
         month = today.month
         prefix = f'MF-{year}-{month:02d}-'
@@ -279,7 +280,7 @@ def download_receipt(receipt_number):
     elements.append(Paragraph("Thank you for becoming a member of Old Timers Savings Club Kiteezi!", normal_style))
     elements.append(Spacer(1, 0.3*inch))
     elements.append(Paragraph(f"Recorded by: {receipt.generator.member.full_name}", normal_style))
-    elements.append(Paragraph(f"Date Generated: {datetime.now().strftime('%d/%m/%Y %H:%M')}", normal_style))
+    elements.append(Paragraph(f"Date Generated: {now_kampala().strftime('%d/%m/%Y %H:%M')}", normal_style))
 
     # Build PDF
     doc.build(elements)

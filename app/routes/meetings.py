@@ -10,6 +10,7 @@ from app.models.member import Member
 from app.utils.decorators import executive_required
 from datetime import datetime, date, time
 from sqlalchemy import func, extract
+from app.utils.timeutils import now_kampala, today_kampala
 
 meetings = Blueprint('meetings', __name__, url_prefix='/meetings')
 
@@ -34,7 +35,7 @@ def list_meetings():
     # Get statistics
     total_meetings = Meeting.query.count()
     upcoming_meetings = Meeting.query.filter(
-        Meeting.meeting_date >= date.today(),
+        Meeting.meeting_date >= today_kampala(),
         Meeting.status == 'Scheduled'
     ).count()
 
@@ -201,7 +202,7 @@ def manage_minutes(id):
         import os
 
         filename = secure_filename(file.filename)
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        timestamp = now_kampala().strftime('%Y%m%d_%H%M%S')
         meeting_date_str = meeting.meeting_date.strftime('%Y%m%d')
         unique_filename = f"minutes_{meeting_date_str}_{timestamp}_{filename}"
 
@@ -283,7 +284,7 @@ def list_action_items():
     return render_template('meetings/action_items.html',
                          action_items=action_items,
                          status_filter=status_filter,
-                         today=date.today())
+                         today=today_kampala())
 
 
 @meetings.route('/action-item/<int:id>/update', methods=['POST'])
@@ -302,7 +303,7 @@ def update_action_item(id):
     action_item.status = new_status
 
     if new_status == 'Completed':
-        action_item.completion_date = date.today()
+        action_item.completion_date = today_kampala()
         action_item.completion_notes = request.form.get('completion_notes')
 
     db.session.commit()

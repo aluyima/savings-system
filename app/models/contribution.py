@@ -5,6 +5,7 @@ Tracks member contributions and generates receipts
 from app import db
 from datetime import datetime
 from sqlalchemy import event, UniqueConstraint
+from app.utils.timeutils import today_kampala
 
 
 class Contribution(db.Model):
@@ -71,7 +72,7 @@ def generate_receipt_number(mapper, connection, target):
     """Auto-generate receipt number if not provided"""
     if not target.receipt_number:
         from datetime import date
-        today = date.today()
+        today = today_kampala()
         year = today.year
         month = today.month
 

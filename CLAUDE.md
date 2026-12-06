@@ -17,7 +17,11 @@ flask run                     # dev server at http://localhost:5000
 # or: python run.py           # debug=True
 ```
 
-Currency is UGX throughout. Default timezone is `Africa/Kampala`.
+Currency is UGX throughout. The system is fixed to `Africa/Kampala` (UTC+3): use
+`today_kampala()` / `now_kampala()` from [app/utils/timeutils.py](app/utils/timeutils.py) for every
+business date/time, never `date.today()` / `datetime.now()` (the server runs on UTC, which
+misplaces "days overdue" for three hours a day). `created_at`-style audit columns still default
+to UTC.
 
 ## Architecture
 
@@ -134,13 +138,15 @@ Current business rules (see also memory `project_loan_rules.md`):
   same function, scoped or global, whenever the loan list, a loan page, the repay page or the
   executive/member dashboards are opened, so balances are right even when the daily job is not
   scheduled. It is idempotent (acts only when a loan is more than the grace period past due),
-  never raises, and locks rows with `FOR UPDATE` where supported.
+  never raises, and updates each loan with a compare-and-swap on `due_date` using atomic
+  increments, so concurrent requests never double-charge or overwrite a repayment. The member
+  dashboard/page only touches that member's own loans.
   **First deploy:** no job ever ran, so the first catch-up would back-bill every overdue
   loan at once. Before deploying run `flask --app run extend-overdue-loans --dry-run` to
   preview, record unentered repayments, freeze loans that must not be back-billed, then run
   `extend-overdue-loans` deliberately (run the new migration first or Loan queries 500).
   `Loan.extension_count`
-  counts extensions (loans extended before it existed start at 0); `Loan.next_charge_info()`
+  counts extensions (back-filled from `recovery_notes` by the migration); `Loan.next_charge_info()`
   drives the "Extended N times / next charge" lines on the loan page.
 - **Interest freeze (SuperAdmin only):** an admin can freeze interest accrual on a
   running loan via `POST /loans/<id>/freeze-interest` (and resume with

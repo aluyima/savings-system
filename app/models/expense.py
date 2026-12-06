@@ -4,6 +4,7 @@ Handles operational expenses like stationery, airtime, transport, etc.
 """
 from app import db
 from datetime import datetime
+from app.utils.timeutils import today_kampala
 
 
 class Expense(db.Model):
@@ -40,7 +41,7 @@ class Expense(db.Model):
     def generate_expense_number():
         """Generate unique expense number"""
         from datetime import date
-        today = date.today()
+        today = today_kampala()
         prefix = f"EXP{today.strftime('%Y%m')}"
 
         # Get the last expense number for this month

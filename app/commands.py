@@ -8,6 +8,7 @@ from app import db
 from app.utils.loan_reminders import check_and_send_due_date_reminders, get_overdue_loans, get_upcoming_due_loans, apply_overdue_extensions
 from datetime import date
 import getpass
+from app.utils.timeutils import today_kampala
 
 
 def register_commands(app):
@@ -19,7 +20,7 @@ def register_commands(app):
         click.echo('=' * 60)
         click.echo('Loan Due Date Reminder System')
         click.echo('=' * 60)
-        click.echo(f'Date: {date.today().strftime("%d/%m/%Y")}')
+        click.echo(f'Date: {today_kampala().strftime("%d/%m/%Y")}')
         click.echo('')
 
         with app.app_context():
@@ -51,7 +52,7 @@ def register_commands(app):
         click.echo('=' * 60)
         click.echo('Overdue Loans Report')
         click.echo('=' * 60)
-        click.echo(f'Date: {date.today().strftime("%d/%m/%Y")}')
+        click.echo(f'Date: {today_kampala().strftime("%d/%m/%Y")}')
         click.echo('')
 
         with app.app_context():
@@ -64,7 +65,7 @@ def register_commands(app):
                 click.echo('')
 
                 for loan in overdue_loans:
-                    days_overdue = (date.today() - loan.due_date).days
+                    days_overdue = (today_kampala() - loan.due_date).days
                     click.echo(f'  Loan: {loan.loan_number}')
                     click.echo(f'  Borrower: {loan.member.full_name} ({loan.member.member_number})')
                     click.echo(f'  Due Date: {loan.due_date.strftime("%d/%m/%Y")}')
@@ -81,7 +82,7 @@ def register_commands(app):
         click.echo('=' * 60)
         click.echo(f'Loans Due in Next {days} Days')
         click.echo('=' * 60)
-        click.echo(f'Date: {date.today().strftime("%d/%m/%Y")}')
+        click.echo(f'Date: {today_kampala().strftime("%d/%m/%Y")}')
         click.echo('')
 
         with app.app_context():
@@ -94,7 +95,7 @@ def register_commands(app):
                 click.echo('')
 
                 for loan in upcoming_loans:
-                    days_until_due = (loan.due_date - date.today()).days
+                    days_until_due = (loan.due_date - today_kampala()).days
                     click.echo(f'  Loan: {loan.loan_number}')
                     click.echo(f'  Borrower: {loan.member.full_name} ({loan.member.member_number})')
                     click.echo(f'  Due Date: {loan.due_date.strftime("%d/%m/%Y")} ({days_until_due} days)')
@@ -165,7 +166,7 @@ def register_commands(app):
         click.echo('=' * 60)
         click.echo('Overdue Loan Auto-Extension')
         click.echo('=' * 60)
-        click.echo(f'Date: {date.today().strftime("%d/%m/%Y")}')
+        click.echo(f'Date: {today_kampala().strftime("%d/%m/%Y")}')
         click.echo('')
 
         with app.app_context():
@@ -232,7 +233,7 @@ def register_commands(app):
                     full_name=name,
                     phone_primary=phone,
                     email=email,
-                    date_joined=date.today(),
+                    date_joined=today_kampala(),
                     status='Active',
                     membership_fee_paid=True
                 )
