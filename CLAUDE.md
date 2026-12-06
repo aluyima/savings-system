@@ -130,6 +130,13 @@ Current business rules (see also memory `project_loan_rules.md`):
   meant to run **daily** (cron / PythonAnywhere scheduled task). Extensions are
   recorded in `Loan.recovery_notes` and notified in-app to borrower + executives;
   they are not audit-logged (no acting user in the job).
+  **Also applied on access:** `catch_up_overdue_interest()` (in `loan_reminders.py`) runs the
+  same function, scoped or global, whenever the loan list, a loan page, the repay page or the
+  executive/member dashboards are opened, so balances are right even when the daily job is not
+  scheduled. It is idempotent (acts only when a loan is more than the grace period past due),
+  never raises, and locks rows with `FOR UPDATE` where supported. `Loan.extension_count`
+  counts extensions (loans extended before it existed start at 0); `Loan.next_charge_info()`
+  drives the "Extended N times / next charge" lines on the loan page.
 - **Interest freeze (SuperAdmin only):** an admin can freeze interest accrual on a
   running loan via `POST /loans/<id>/freeze-interest` (and resume with
   `/unfreeze-interest`). A frozen loan (`Loan.interest_frozen`) is **skipped by
@@ -143,6 +150,13 @@ Current business rules (see also memory `project_loan_rules.md`):
   is pushed out by the number of days frozen (the clock is paused), otherwise the stale
   due date would make the next `extend-overdue-loans` run bill every frozen month. Schema added
   via `migrations/add_loan_interest_freeze.py`.
+- **Non-member loans:** the applicant is always a real member, but a loan can be flagged
+  `Loan.is_non_member` (checkbox on apply/edit, optional `non_member_name`/`non_member_phone`).
+  Application fee defaults are settings `LOAN_APPLICATION_FEE_MEMBER` (20,000) and
+  `LOAN_APPLICATION_FEE_NON_MEMBER` (40,000), pre-filling the fee form via
+  `Loan.application_fee_default()`; executives can still type another amount. The fee is
+  charged once per loan and is never re-charged on overdue extension. Schema via
+  `migrations/add_loan_nonmember_and_extensions.py` (also adds `extension_count`).
 - Loan approval is two-stage: **guarantors** (both must approve) or collateral,
   then **executives**, then disbursement. `Loan.status` is a string state machine
   (`Pending Guarantor Approval → Pending Executive Approval → Approved →
@@ -210,6 +224,12 @@ lifecycle on a member's behalf. Rules (all in [app/routes/loans.py](app/routes/l
 - Rules that depend on a scheduler (`extend-overdue-loans`, `send-loan-reminders`) only
   fire if a **daily scheduled task** is configured — as of 2026-06 none was set up, so
   overdue auto-extension will not happen on its own until one is added.
+
+## Tests
+
+`pytest -q` (tests in `tests/`, throwaway SQLite file, see `tests/conftest.py`). Existing
+databases' `SystemSetting` rows are not overwritten by seed changes: check that
+`LOAN_INTEREST_RATE` reads 10.00 in the admin settings (older seeds said 5.00).
 
 ## CLI commands
 
