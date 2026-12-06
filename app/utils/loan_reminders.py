@@ -320,6 +320,21 @@ def apply_overdue_extensions(grace_days=None, loan_id=None):
     }
 
 
+def catch_up_overdue_interest(loan_id=None):
+    """Apply any overdue-interest extensions that are due right now.
+
+    Called when pages that show loan balances are opened, so balances are correct
+    even if the daily ``extend-overdue-loans`` job is not running. Safe to call
+    repeatedly (extensions only fire once a loan is past the grace window) and never
+    raises: on any error the session is rolled back and the page carries on.
+    """
+    try:
+        apply_overdue_extensions(loan_id=loan_id)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Overdue interest catch-up failed')
+
+
 def _notify_extension(loan, months_added, interest_added):
     """Notify the borrower and executives that a loan was auto-extended."""
     from app.models.notification import Notification

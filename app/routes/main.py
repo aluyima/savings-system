@@ -12,6 +12,7 @@ from app.models.welfare import WelfareRequest
 from app.models.meeting import Meeting
 from app.models.notification import Notification
 from app.utils.decorators import password_change_required
+from app.utils.loan_reminders import catch_up_overdue_interest
 from sqlalchemy import func, extract
 from datetime import datetime, date, timedelta
 
@@ -41,6 +42,7 @@ def dashboard():
 
 def executive_dashboard():
     """Dashboard for Executive and Super Admin users"""
+    catch_up_overdue_interest()
     # Summary statistics
     total_members = Member.query.filter_by(status='Active').count()
     active_members = Member.query.filter(
@@ -171,6 +173,7 @@ def auditor_dashboard():
 
 def member_dashboard():
     """Dashboard for regular Member users"""
+    catch_up_overdue_interest()
     member = current_user.member
 
     # Member's contribution summary

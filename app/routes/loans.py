@@ -8,6 +8,7 @@ from app import db
 from app.models.loan import Loan, LoanRepayment
 from app.models.member import Member
 from app.utils.decorators import executive_required, super_admin_required
+from app.utils.loan_reminders import catch_up_overdue_interest
 from datetime import datetime, date, timedelta
 from decimal import Decimal, InvalidOperation
 from sqlalchemy import func, extract
@@ -21,6 +22,7 @@ def list_loans():
     """List all loans with filtering - Auditors have read-only access"""
     if not (current_user.is_executive() or current_user.is_super_admin() or current_user.is_auditor()):
         abort(403)
+    catch_up_overdue_interest()
     status_filter = request.args.get('status', '')
     member_filter = request.args.get('member', '')
 
@@ -261,6 +263,10 @@ def view_loan(id):
             flash('You do not have permission to view this loan!', 'danger')
             return redirect(url_for('main.dashboard'))
 
+    # Bring interest up to date before showing balances
+    catch_up_overdue_interest(loan_id=id)
+    db.session.refresh(loan)
+
     # Get repayments sorted by date (newest first)
     repayments = loan.repayments.order_by(LoanRepayment.payment_date.desc()).all()
 
@@ -415,6 +421,8 @@ def disburse_loan(id):
 def record_repayment(id):
     """Record loan repayment"""
     loan = Loan.query.get_or_404(id)
+    catch_up_overdue_interest(loan_id=id)
+    db.session.refresh(loan)
 
     if loan.status not in ['Active', 'Disbursed']:
         flash('Cannot record repayment for this loan!', 'warning')
