@@ -120,7 +120,7 @@ class SystemSetting(db.Model):
             },
             {
                 'setting_key': 'LOAN_INTEREST_RATE',
-                'setting_value': '5.00',
+                'setting_value': '10.00',
                 'setting_type': 'Decimal',
                 'category': 'Financial',
                 'description': 'Monthly loan interest rate (percentage)',
@@ -140,6 +140,22 @@ class SystemSetting(db.Model):
                 'setting_type': 'Integer',
                 'category': 'Financial',
                 'description': 'Days after due date before loan is marked as defaulted',
+                'is_editable': True
+            },
+            {
+                'setting_key': 'LOAN_APPLICATION_FEE_MEMBER',
+                'setting_value': '20000',
+                'setting_type': 'Integer',
+                'category': 'Financial',
+                'description': 'Loan application fee for a member loan (UGX)',
+                'is_editable': True
+            },
+            {
+                'setting_key': 'LOAN_APPLICATION_FEE_NON_MEMBER',
+                'setting_value': '40000',
+                'setting_type': 'Integer',
+                'category': 'Financial',
+                'description': 'Loan application fee for a non-member loan (UGX)',
                 'is_editable': True
             },
             {

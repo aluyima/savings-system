@@ -13,6 +13,7 @@ from decimal import Decimal
 from sqlalchemy import func, extract
 from werkzeug.utils import secure_filename
 import os
+from app.utils.timeutils import now_kampala, today_kampala
 
 expenses = Blueprint('expenses', __name__, url_prefix='/expenses')
 
@@ -25,7 +26,7 @@ def list_expenses():
         abort(403)
     category_filter = request.args.get('category', '')
     month_filter = request.args.get('month', type=int)
-    year_filter = request.args.get('year', type=int, default=date.today().year)
+    year_filter = request.args.get('year', type=int, default=today_kampala().year)
 
     query = Expense.query
 
@@ -104,7 +105,7 @@ def record_expense():
                 allowed_extensions = {'pdf', 'jpg', 'jpeg', 'png'}
                 if '.' in file.filename and file.filename.rsplit('.', 1)[1].lower() in allowed_extensions:
                     filename = secure_filename(file.filename)
-                    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+                    timestamp = now_kampala().strftime('%Y%m%d_%H%M%S')
                     unique_filename = f"receipt_{timestamp}_{filename}"
 
                     receipts_folder = os.path.join(current_app.config['UPLOAD_FOLDER'], 'receipts')
@@ -150,7 +151,7 @@ def record_expense():
     # GET request - show form
     from datetime import date
     categories = ['Stationery', 'Airtime', 'Transport', 'Meetings', 'Bank Charges', 'Office Supplies', 'Other']
-    today = date.today().strftime('%Y-%m-%d')
+    today = today_kampala().strftime('%Y-%m-%d')
     return render_template('expenses/record.html', categories=categories, today=today)
 
 

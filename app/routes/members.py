@@ -10,6 +10,7 @@ from app.models.user import User
 from app.utils.decorators import executive_required, member_or_self_required
 from app.utils.helpers import parse_phone, get_current_time
 from datetime import date
+from app.utils.timeutils import today_kampala
 
 members = Blueprint('members', __name__, url_prefix='/members')
 
@@ -71,8 +72,10 @@ def view_member(id):
         Contribution.payment_date.desc()
     ).limit(10).all()
 
-    # Get active loans
+    # Get active loans (bring overdue interest up to date first)
     from app.models.loan import Loan
+    from app.utils.loan_reminders import catch_up_overdue_interest
+    catch_up_overdue_interest(member_id=id)
     active_loans = Loan.query.filter(
         Loan.member_id == id,
         Loan.status.in_(['Disbursed', 'Active'])
@@ -114,7 +117,7 @@ def add_member():
             except ValueError:
                 pass
 
-        date_joined_value = date.today()
+        date_joined_value = today_kampala()
         if request.form.get('date_joined'):
             try:
                 date_joined_value = datetime.strptime(request.form.get('date_joined'), '%Y-%m-%d').date()
@@ -307,7 +310,7 @@ def suspend_member(id):
         return redirect(url_for('members.view_member', id=id))
 
     member.status = 'Suspended'
-    member.suspension_date = date.today()
+    member.suspension_date = today_kampala()
     db.session.commit()
 
     # Log the action

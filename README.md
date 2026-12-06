@@ -79,7 +79,7 @@ Visit: http://localhost:5000
 - ✅ Two-step approval (guarantors → executives)
 - ✅ Automatic due date calculation
 - ✅ Automated payment reminders (Email/SMS/WhatsApp)
-- ✅ Interest calculation (5% monthly)
+- ✅ Interest calculation (10% monthly, plus 10% for every month a loan is more than 10 days overdue)
 - ✅ Repayment tracking
 
 ### Notifications

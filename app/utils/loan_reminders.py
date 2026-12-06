@@ -9,6 +9,7 @@ from app.models.user import User
 from app.models.member import Member
 from app.utils.notifications import NotificationService
 from flask import current_app
+from app.utils.timeutils import today_kampala
 
 
 def check_and_send_due_date_reminders():
@@ -19,7 +20,7 @@ def check_and_send_due_date_reminders():
     Returns:
         dict: Summary of notifications sent
     """
-    tomorrow = date.today() + timedelta(days=1)
+    tomorrow = today_kampala() + timedelta(days=1)
 
     # Find all active loans due tomorrow
     loans_due_tomorrow = Loan.query.filter(
@@ -237,7 +238,7 @@ def get_overdue_loans():
     Returns:
         list: List of overdue Loan objects
     """
-    today = date.today()
+    today = today_kampala()
 
     overdue_loans = Loan.query.filter(
         Loan.status.in_(['Active', 'Disbursed']),
@@ -248,7 +249,32 @@ def get_overdue_loans():
     return overdue_loans
 
 
-def apply_overdue_extensions(grace_days=None):
+def count_extensions_in_notes(recovery_notes):
+    """Total overdue auto-extensions recorded in a loan's ``recovery_notes``.
+
+    Used to back-fill ``Loan.extension_count`` for loans extended before that column existed.
+    """
+    import re
+    return sum(int(n) for n in re.findall(r'Auto-extended (\d+) month', recovery_notes or ''))
+
+
+def _plan_extension(loan, today, grace_days):
+    """Work out the overdue extensions a loan is due, without changing it.
+
+    Returns ``(months, interest, new_due_date)``: how many months to add, the interest
+    they carry (one month's interest on the principal each) and the resulting due date.
+    ``months`` is 0 when the loan is within the grace window.
+    """
+    from dateutil.relativedelta import relativedelta
+    one_month = float(loan.amount_approved or 0) * float(loan.interest_rate or 0) / 100
+    due, months = loan.due_date, 0
+    while due and (today - due).days > grace_days:
+        due = due + relativedelta(months=1)
+        months += 1
+    return months, one_month * months, due
+
+
+def apply_overdue_extensions(grace_days=None, loan_id=None, member_id=None, dry_run=False):
     """Automatically extend loans that are more than `grace_days` past their due date.
 
     For each unpaid loan whose due date has been passed by more than the grace
@@ -258,9 +284,19 @@ def apply_overdue_extensions(grace_days=None):
     so a single run also catches up loans that have been overdue for several
     months. Designed to be run once per day.
 
+    Each loan is updated with a compare-and-swap (``WHERE due_date = <the value we
+    planned from>``) using atomic increments, so a concurrent request that already
+    extended the loan, or recorded a repayment, is never overwritten or double-charged.
+
+    Args:
+        loan_id / member_id: restrict the run to one loan / one member's loans (used by
+            the on-access catch-up).
+        dry_run: only report what would be charged; change nothing (no writes, no notices).
+
     Returns:
         dict: Summary of extensions applied
     """
+    from sqlalchemy import update, func
     from app.models.system import SystemSetting
 
     if grace_days is None:
@@ -269,9 +305,9 @@ def apply_overdue_extensions(grace_days=None):
             current_app.config.get('LOAN_EXTENSION_GRACE_DAYS', 10)
         )
     grace_days = int(grace_days)
-    today = date.today()
+    today = today_kampala()
 
-    overdue_loans = Loan.query.filter(
+    query = Loan.query.filter(
         Loan.status.in_(['Active', 'Disbursed']),
         Loan.balance > 0,
         Loan.due_date.isnot(None),
@@ -279,39 +315,79 @@ def apply_overdue_extensions(grace_days=None):
         # Frozen loans no longer accrue interest; skip them entirely.
         # isnot(True) also keeps legacy rows where the flag is NULL.
         Loan.interest_frozen.isnot(True)
-    ).all()
+    )
+    if loan_id is not None:
+        query = query.filter(Loan.id == loan_id)
+    if member_id is not None:
+        query = query.filter(Loan.member_id == member_id)
+    overdue_loans = query.all()
 
     extended = []
     for loan in overdue_loans:
-        months_added = 0
-        interest_added = 0.0
-        # Apply as many monthly extensions as needed to bring the due date back
-        # within the grace window.
-        while loan.due_date and (today - loan.due_date).days > grace_days and float(loan.balance or 0) > 0:
-            interest_added += loan.extend_one_month()
-            months_added += 1
+        months, interest, new_due = _plan_extension(loan, today, grace_days)
+        if not months:
+            continue
+        if dry_run:
+            extended.append((loan.loan_number, months, interest, None))
+            continue
+        note = (f"[{today.strftime('%d/%m/%Y')}] Auto-extended {months} month(s) for being "
+                f"more than {grace_days} days overdue; added interest UGX {interest:,.0f}; "
+                f"new due date {new_due.strftime('%d/%m/%Y')}.")
+        result = db.session.execute(
+            update(Loan).where(
+                Loan.id == loan.id,
+                Loan.due_date == loan.due_date,      # compare-and-swap
+                Loan.balance > 0,
+                Loan.status.in_(['Active', 'Disbursed']),
+                Loan.interest_frozen.isnot(True),
+            ).values(
+                total_payable=Loan.total_payable + interest,
+                balance=Loan.balance + interest,
+                repayment_period_months=Loan.repayment_period_months + months,
+                extension_count=func.coalesce(Loan.extension_count, 0) + months,
+                due_date=new_due,
+                recovery_notes=func.coalesce(Loan.recovery_notes + '\n', '') + note,
+            ).execution_options(synchronize_session=False)
+        )
+        if result.rowcount == 1:
+            extended.append((loan.loan_number, months, interest, loan.id))
 
-        if months_added:
-            note = (f"[{today.strftime('%d/%m/%Y')}] Auto-extended {months_added} month(s) for being "
-                    f"more than {grace_days} days overdue; added interest UGX {interest_added:,.0f}; "
-                    f"new due date {loan.due_date.strftime('%d/%m/%Y')}.")
-            loan.recovery_notes = (loan.recovery_notes + "\n" + note) if loan.recovery_notes else note
-            extended.append((loan, months_added, interest_added))
+    if dry_run:
+        details = [(n, m, i) for n, m, i, _ in extended]
+        return {'success': True, 'loans_checked': len(overdue_loans),
+                'loans_extended': len(details), 'details': details}
 
     if extended:
         db.session.commit()
-        for loan, months_added, interest_added in extended:
+        for loan_number, months, interest, loan_pk in extended:
             try:
-                _notify_extension(loan, months_added, interest_added)
+                _notify_extension(Loan.query.get(loan_pk), months, interest)
             except Exception as e:
-                print(f"Extension notice failed for {loan.loan_number}: {str(e)}")
+                # A failed commit leaves the session unusable until it is rolled back.
+                db.session.rollback()
+                current_app.logger.warning(f"Extension notice failed for {loan_number}: {e}")
 
     return {
         'success': True,
         'loans_checked': len(overdue_loans),
         'loans_extended': len(extended),
-        'details': [(loan.loan_number, m, i) for loan, m, i in extended]
+        'details': [(n, m, i) for n, m, i, _ in extended]
     }
+
+
+def catch_up_overdue_interest(loan_id=None, member_id=None):
+    """Apply any overdue-interest extensions that are due right now.
+
+    Called when pages that show loan balances are opened, so balances are correct
+    even if the daily ``extend-overdue-loans`` job is not running. Safe to call
+    repeatedly (extensions only fire once a loan is past the grace window) and never
+    raises: on any error the session is rolled back and the page carries on.
+    """
+    try:
+        apply_overdue_extensions(loan_id=loan_id, member_id=member_id)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Overdue interest catch-up failed')
 
 
 def _notify_extension(loan, months_added, interest_added):
@@ -350,7 +426,7 @@ def get_upcoming_due_loans(days=7):
     Returns:
         list: List of Loan objects
     """
-    today = date.today()
+    today = today_kampala()
     future_date = today + timedelta(days=days)
 
     upcoming_loans = Loan.query.filter(

@@ -6,6 +6,7 @@ from datetime import datetime
 import pytz
 import phonenumbers
 from flask import current_app
+from app.utils.timeutils import now_kampala
 
 
 def format_currency(amount):
@@ -250,7 +251,7 @@ def generate_receipt_html(receipt_data):
 
         <div class="footer">
             <p>This is a computer-generated receipt and is valid without signature.</p>
-            <p>Generated on {format_datetime(datetime.now())}</p>
+            <p>Generated on {format_datetime(now_kampala())}</p>
         </div>
     </body>
     </html>

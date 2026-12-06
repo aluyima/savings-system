@@ -4,6 +4,7 @@ Handles loan applications, approvals, and repayments
 """
 from app import db
 from datetime import datetime, date
+from app.utils.timeutils import today_kampala
 
 
 class Loan(db.Model):
@@ -74,6 +75,12 @@ class Loan(db.Model):
     # and the due date stops advancing. Everything else (overdue display,
     # reminders, repayments) is unaffected.
     interest_frozen = db.Column(db.Boolean, default=False)
+    extension_count = db.Column(db.Integer, default=0)  # overdue auto-extensions applied
+
+    # Non-member borrower: the applicant is a real member, but the money is for an outsider
+    is_non_member = db.Column(db.Boolean, default=False)
+    non_member_name = db.Column(db.String(100))
+    non_member_phone = db.Column(db.String(20))
     interest_frozen_date = db.Column(db.DateTime)
     interest_frozen_by = db.Column(db.Integer, db.ForeignKey('users.id'))
     interest_frozen_reason = db.Column(db.Text)
@@ -99,7 +106,7 @@ class Loan(db.Model):
 
         Interest is calculated monthly at the specified rate.
         Formula: Total Interest = Principal × (Rate/100) × Months
-        Example: UGX 300,000 at 5% monthly for 2 months = 300,000 + (300,000 × 0.05 × 2) = UGX 330,000
+        Example: UGX 300,000 at 10% monthly for 2 months = 300,000 + (300,000 × 0.10 × 2) = UGX 360,000
         """
         if self.amount_approved and self.interest_rate:
             principal = float(self.amount_approved)
@@ -197,22 +204,46 @@ class Loan(db.Model):
             self.status = 'Active'
         return self.balance
 
-    def extend_one_month(self):
-        """Extend the repayment period by one month, adding one month's interest on
-        the principal and pushing the due date out a month.
+    def application_fee_default(self):
+        """Standard application fee for this loan (UGX): higher for non-member loans.
 
-        Used by the automatic overdue-extension job. Returns the interest added.
+        Read from SystemSetting so the amounts can be changed without a code edit.
+        An executive can still type a different amount when recording the fee.
         """
-        from dateutil.relativedelta import relativedelta
-        principal = float(self.amount_approved or 0)
-        rate = float(self.interest_rate or 0) / 100
-        added_interest = principal * rate
-        self.repayment_period_months = (self.repayment_period_months or 0) + 1
-        self.total_payable = float(self.total_payable or 0) + added_interest
-        self.balance = float(self.balance or 0) + added_interest
-        if self.due_date:
-            self.due_date = self.due_date + relativedelta(months=1)
-        return added_interest
+        from flask import current_app
+        from app.models.system import SystemSetting
+        key = 'LOAN_APPLICATION_FEE_NON_MEMBER' if self.is_non_member else 'LOAN_APPLICATION_FEE_MEMBER'
+        fallback = 40000 if self.is_non_member else 20000
+        value = SystemSetting.get_setting(key, current_app.config.get(key, fallback))
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return fallback
+
+    def next_charge_info(self, grace_days=None):
+        """What the next automatic overdue-interest charge will be, for display.
+
+        Returns None unless the loan is live (Active/Disbursed), has a balance and a
+        due date. Otherwise a dict: the date the charge lands (the first day past the
+        grace window), the amount (one month's interest on the principal), whether
+        interest is frozen, and how many extensions have already been applied.
+        """
+        from datetime import timedelta
+        if self.status not in ['Active', 'Disbursed'] or float(self.balance or 0) <= 0 \
+                or not self.due_date:
+            return None
+        if grace_days is None:
+            from flask import current_app
+            from app.models.system import SystemSetting
+            grace_days = int(SystemSetting.get_setting(
+                'LOAN_EXTENSION_GRACE_DAYS', current_app.config.get('LOAN_EXTENSION_GRACE_DAYS', 10)))
+        amount = float(self.amount_approved or 0) * float(self.interest_rate or 0) / 100
+        return {
+            'date': self.due_date + timedelta(days=int(grace_days) + 1),
+            'amount': amount,
+            'frozen': bool(self.interest_frozen),
+            'extension_count': self.extension_count or 0,
+        }
 
     def months_since_disbursement(self):
         """Whole calendar months the loan has been running since disbursement.
@@ -222,7 +253,7 @@ class Loan(db.Model):
         if not self.disbursement_date:
             return 0
         from dateutil.relativedelta import relativedelta
-        today = date.today()
+        today = today_kampala()
         if today <= self.disbursement_date:
             return 0
         return relativedelta(today, self.disbursement_date).months + \
