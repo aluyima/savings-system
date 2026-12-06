@@ -29,8 +29,10 @@
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label">Contribution Month</label>
-                            <input type="text" class="form-control" value="{{ contribution.contribution_month }}" disabled>
+                            <label for="contribution_month" class="form-label">Contribution Month *</label>
+                            <input type="month" class="form-control" id="contribution_month" name="contribution_month"
+                                   value="{{ contribution.contribution_month }}" required>
+                            <div class="form-text">Correct this if the contribution was recorded against the wrong month. The member's consecutive-month streak is recalculated.</div>
                         </div>
 
                         <div class="mb-3">

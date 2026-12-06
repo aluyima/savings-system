@@ -110,6 +110,9 @@ Current business rules (see also memory `project_loan_rules.md`):
 - **Guarantor qualification: 3 consecutive months** (`QUALIFICATION_PERIOD`, reduced
   from 5 on 2026-07-14). Drives `Member.qualified_for_benefits`, which gates who can
   appear in / act as a guarantor. Nothing else uses it (welfare does not).
+- **Contribution Month is editable** on Edit Contribution (executive/SuperAdmin; strict `YYYY-MM`).
+  Changing it recomputes the member's streak and qualification, writes a
+  `ContributionMonthChanged` audit entry and says in the confirmation if guarantor qualification flipped.
 - **"Consecutive" means an unbroken run of months.** `Member.consecutive_months()`
   counts distinct `Contribution.contribution_month` (`YYYY-MM`) values backwards from
   the latest month, stopping at the first gap — so Jan/May/Oct is a streak of 1, not 3.
