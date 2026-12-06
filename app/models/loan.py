@@ -216,6 +216,31 @@ class Loan(db.Model):
             self.due_date = self.due_date + relativedelta(months=1)
         return added_interest
 
+    def next_charge_info(self, grace_days=None):
+        """What the next automatic overdue-interest charge will be, for display.
+
+        Returns None unless the loan is live (Active/Disbursed), has a balance and a
+        due date. Otherwise a dict: the date the charge lands (the first day past the
+        grace window), the amount (one month's interest on the principal), whether
+        interest is frozen, and how many extensions have already been applied.
+        """
+        from datetime import timedelta
+        if self.status not in ['Active', 'Disbursed'] or float(self.balance or 0) <= 0 \
+                or not self.due_date:
+            return None
+        if grace_days is None:
+            from flask import current_app
+            from app.models.system import SystemSetting
+            grace_days = int(SystemSetting.get_setting(
+                'LOAN_EXTENSION_GRACE_DAYS', current_app.config.get('LOAN_EXTENSION_GRACE_DAYS', 10)))
+        amount = float(self.amount_approved or 0) * float(self.interest_rate or 0) / 100
+        return {
+            'date': self.due_date + timedelta(days=int(grace_days) + 1),
+            'amount': amount,
+            'frozen': bool(self.interest_frozen),
+            'extension_count': self.extension_count or 0,
+        }
+
     def months_since_disbursement(self):
         """Whole calendar months the loan has been running since disbursement.
 

@@ -285,7 +285,9 @@ def apply_overdue_extensions(grace_days=None, loan_id=None):
     )
     if loan_id is not None:
         query = query.filter(Loan.id == loan_id)
-    overdue_loans = query.all()
+    # Lock the rows on databases that support it (Postgres) so concurrent requests
+    # cannot both extend the same loan; SQLite ignores this and serialises writes.
+    overdue_loans = query.with_for_update().all()
 
     extended = []
     for loan in overdue_loans:

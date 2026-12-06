@@ -103,6 +103,24 @@
                                         {% endif %}
                                     </td>
                                 </tr>
+                                {% set charge = loan.next_charge_info() %}
+                                {% if charge %}
+                                <tr>
+                                    <th>Interest:</th>
+                                    <td>
+                                        {% if charge.extension_count %}
+                                        <div>Extended {{ charge.extension_count }} time{{ '' if charge.extension_count == 1 else 's' }} for being overdue</div>
+                                        {% endif %}
+                                        {% if charge.frozen %}
+                                        <div class="text-warning"><i class="bi bi-snow"></i> Interest frozen since {{ loan.interest_frozen_date.strftime('%d/%m/%Y') if loan.interest_frozen_date else '-' }} &mdash; no further charges</div>
+                                        {% else %}
+                                        <small class="text-muted">If unpaid, another {{ loan.interest_rate|int }}% interest
+                                            ({{ format_currency(charge.amount) }}) is added on {{ charge.date.strftime('%d/%m/%Y') }}
+                                            and the period increases by one month.</small>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endif %}
                                 {% endif %}
                                 {% endif %}
                                 {% if loan.application_fee_paid %}

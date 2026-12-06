@@ -66,3 +66,38 @@ def test_loan_id_scope(make_loan):
     db.session.refresh(b)
     assert a.extension_count == 1
     assert (b.extension_count or 0) == 0
+
+
+# --- next_charge_info / loan page -------------------------------------------
+
+from datetime import timedelta
+
+
+def test_next_charge_info_dates_and_amount(make_loan):
+    loan = make_loan(due_in_days=3)
+    info = loan.next_charge_info(grace_days=10)
+    assert info == {'date': loan.due_date + timedelta(days=11), 'amount': 30000.0,
+                    'frozen': False, 'extension_count': 0}
+
+
+def test_next_charge_info_frozen_flag(make_loan):
+    assert make_loan(due_in_days=3, interest_frozen=True).next_charge_info(10)['frozen'] is True
+
+
+def test_next_charge_info_none_when_not_accruing(make_loan):
+    assert make_loan(status='Completed', balance=0).next_charge_info(10) is None
+
+
+def test_page_shows_extension_and_next_charge(client, make_user, login, make_loan):
+    login(make_user('Executive'))
+    loan = make_loan(due_in_days=-11)
+    html = client.get(f'/loans/{loan.id}').get_data(as_text=True)
+    db.session.refresh(loan)
+    assert 'Extended 1 time' in html
+    assert (loan.due_date + timedelta(days=11)).strftime('%d/%m/%Y') in html
+
+
+def test_page_shows_frozen_notice(client, make_user, login, make_loan):
+    login(make_user('Executive'))
+    loan = make_loan(due_in_days=-40, interest_frozen=True)
+    assert 'Interest frozen' in client.get(f'/loans/{loan.id}').get_data(as_text=True)
