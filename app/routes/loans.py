@@ -447,17 +447,10 @@ def disburse_loan(id):
                   f'({loan.approval_date.strftime("%d/%m/%Y")})!', 'danger')
             return redirect(url_for('loans.disburse_loan', id=id))
 
-        # Handle file upload
-        if 'withdrawal_document' not in request.files:
-            flash('Withdrawal document is required!', 'danger')
-            return redirect(url_for('loans.disburse_loan', id=id))
+        # The withdrawal document is optional: save it only if one was uploaded
+        file = request.files.get('withdrawal_document')
 
-        file = request.files['withdrawal_document']
-        if file.filename == '':
-            flash('No file selected!', 'danger')
-            return redirect(url_for('loans.disburse_loan', id=id))
-
-        if file:
+        if file and file.filename:
             from werkzeug.utils import secure_filename
             import os
 
